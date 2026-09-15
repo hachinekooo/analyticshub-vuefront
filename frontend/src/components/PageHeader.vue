@@ -1,7 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   title: string
-  subtitle: string
+  subtitle?: string
 }>()
 </script>
 
@@ -9,7 +9,7 @@ defineProps<{
   <header class="page-header">
     <div>
       <h1>{{ title }}</h1>
-      <p>{{ subtitle }}</p>
+      <p v-if="subtitle">{{ subtitle }}</p>
     </div>
     <div v-if="$slots.actions" class="page-actions">
       <slot name="actions" />

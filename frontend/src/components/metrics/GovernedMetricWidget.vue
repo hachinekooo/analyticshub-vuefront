@@ -5,23 +5,23 @@
         <h3>{{ title || metricKey }}</h3>
         <p v-if="definition?.description">{{ definition.description }}</p>
       </div>
-      <el-tag size="small" effect="plain" :type="classificationTagType">
+      <el-tag v-if="showClassificationTag" size="small" effect="plain" :type="classificationTagType">
         {{ classificationLabel }}
       </el-tag>
     </header>
 
     <el-alert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
-    <el-empty v-else-if="!result" :description="t('metrics.noData')" :image-size="54" />
-    <el-empty v-else-if="isEmptyResult" :description="t('metrics.noData')" :image-size="54" />
+    <el-empty v-else-if="!result" :description="resolvedEmptyDescription" :image-size="54" />
+    <el-empty v-else-if="isEmptyResult" :description="resolvedEmptyDescription" :image-size="54" />
 
     <div v-else-if="result.metricType === 'PROPERTY_BREAKDOWN'" class="breakdown-list">
       <div v-for="row in breakdownRows" :key="row.missing ? '__missing__' : (row.value || '__empty__')" class="breakdown-row">
         <div class="breakdown-label">
-          <span>{{ breakdownLabel(row) }}</span>
+          <span :title="breakdownDiagnosticValue(row)">{{ breakdownLabel(row) }}</span>
           <strong>{{ formatPercent(row.share) }}</strong>
         </div>
         <el-progress :percentage="Math.round(row.share * 100)" :show-text="false" />
-        <small>{{ formatNumber(row.measure) }}</small>
+        <small>{{ t(breakdownUnitKey, { count: formatNumber(row.measure) }) }}</small>
       </div>
     </div>
 
@@ -36,12 +36,20 @@
     </div>
 
     <div v-else-if="result.metricType === 'FUNNEL_CONVERSION'" class="funnel-list">
+      <div class="funnel-legend">
+        <span>{{ t(funnelUnitKey) }}</span>
+        <span>{{ t('metrics.governedMetric.rateFromFirstStep') }}</span>
+        <span>{{ t('metrics.governedMetric.dropOffFromPreviousStep') }}</span>
+      </div>
       <section v-for="group in funnelGroups" :key="group.groupValue || '__all__'" class="funnel-group">
-        <strong class="group-title">{{ funnelGroupLabel(group.groupValue) }}</strong>
+        <strong class="group-title" :title="funnelGroupDiagnosticValue(group.groupValue)">
+          {{ funnelGroupLabel(group.groupValue) }}
+        </strong>
         <div v-for="step in group.steps" :key="step.stepIndex" class="funnel-step">
           <SemanticEventLabel v-bind="eventPresentation(step.eventType)" :show-help="false" />
           <strong>{{ formatNumber(step.users) }}</strong>
           <small>{{ formatPercent(step.conversionRate) }}</small>
+          <small>{{ step.stepIndex === 1 ? '—' : formatPercent(step.dropOffRate) }}</small>
         </div>
       </section>
     </div>
@@ -61,6 +69,9 @@
 
     <div v-else-if="result.metricType === 'EVENT_COUNT' || result.metricType === 'UNIQUE_ACTORS'" class="scalar-result">
       <strong>{{ formatNumber(scalarValue) }}</strong>
+      <span>{{ t(result.metricType === 'EVENT_COUNT'
+        ? 'metrics.governedMetric.eventOccurrences'
+        : 'metrics.governedMetric.uniqueActors') }}</span>
     </div>
 
     <el-empty v-else :description="t('metrics.noData')" :image-size="54" />
@@ -83,6 +94,7 @@ const props = defineProps<{
   projectId: string
   metricKey: string
   title?: string
+  emptyDescription?: Record<string, string>
   definition?: AnalyticsMetricDefinition
   semanticDefinitions?: SemanticDefinition[]
   dateRange: readonly [string, string] | null
@@ -135,6 +147,16 @@ const localizedName = computed(() => {
   return keys.map(key => names[key]).find(Boolean) || Object.values(names)[0] || ''
 })
 const title = computed(() => props.title || localizedName.value)
+const resolvedEmptyDescription = computed(() => {
+  const names = props.emptyDescription
+  if (!names) return t('metrics.noData')
+  const keys = locale.value === 'zh'
+    ? ['zh-CN', 'zh', 'default', 'en']
+    : ['en', 'default', 'zh-CN', 'zh']
+  return keys.map(key => names[key]).find(Boolean)
+    || Object.values(names)[0]
+    || t('metrics.noData')
+})
 const semanticDefinitionByKey = computed(() => new Map(
   (props.semanticDefinitions ?? []).map(definition => [definition.semanticKey, definition]),
 ))
@@ -152,6 +174,9 @@ const classificationLabel = computed(() => {
   if (result.value?.resultClassification === 'CROSS_VERSION_DIAGNOSTIC') return t('metrics.governedMetric.crossVersion')
   return t('metrics.governedMetric.diagnostic')
 })
+const showClassificationTag = computed(() => Boolean(
+  result.value && result.value.resultClassification !== 'TRUSTED_SCHEMA',
+))
 const classificationTagType = computed(() =>
   result.value?.resultClassification === 'TRUSTED_SCHEMA' ? 'success' : 'warning')
 const breakdownRows = computed(() => (result.value?.result.rows ?? []) as Array<{
@@ -161,21 +186,59 @@ const breakdownRows = computed(() => (result.value?.result.rows ?? []) as Array<
   measure: number
   share: number
 }>)
+const breakdownUnitKey = computed(() => result.value?.result.aggregation === 'UNIQUE_ACTORS'
+  ? 'metrics.governedMetric.breakdownActors'
+  : 'metrics.governedMetric.breakdownOccurrences')
 const breakdownLabel = (row: { value: string | null; missing: boolean; displayName?: Record<string, string> }) => {
   if (row.missing) return t('metrics.governedMetric.missing')
   const names = row.displayName
-  if (!names) return row.value || '—'
+  if (!names) return t('metrics.governedMetric.unclassified')
   const keys = locale.value === 'zh' ? ['zh-CN', 'zh', 'default', 'en'] : ['en', 'default', 'zh-CN', 'zh']
-  return keys.map(key => names[key]).find(Boolean) || Object.values(names)[0] || row.value || '—'
+  return keys.map(key => names[key]).find(Boolean) || Object.values(names)[0]
+    || t('metrics.governedMetric.unclassified')
 }
+const breakdownDiagnosticValue = (row: {
+  value: string | null
+  missing: boolean
+  displayName?: Record<string, string>
+}) => row.missing || row.displayName || !row.value ? undefined : row.value
 const numericResult = computed(() => result.value?.result as Record<string, number | string | null>)
 type FunnelStep = { stepIndex: number; eventType: string; users: number; conversionRate: number; dropOffRate: number }
 type FunnelGroup = { groupValue: string | null; steps: FunnelStep[] }
 type RetentionBucket = { day: number; eligibleUsers: number; retainedUsers: number; retentionRate: number }
 const funnelGroups = computed(() => (result.value?.result.groups ?? []) as FunnelGroup[])
+const funnelUnitKey = computed(() => result.value?.result.countingUnit === 'journeys'
+  ? 'metrics.governedMetric.journeys'
+  : 'metrics.governedMetric.uniqueActors')
 const funnelGroupLabel = (groupValue: string | null) => {
   const groupBy = props.definition?.definition.groupBy
-  return typeof groupBy === 'string' && groupBy ? (groupValue || t('metrics.governedMetric.missing')) : t('metrics.governedMetric.allUsers')
+  if (typeof groupBy === 'string' && groupBy) {
+    if (!groupValue) return t('metrics.governedMetric.missing')
+    const labels = props.definition?.definition.valueLabels
+    if (!labels || typeof labels !== 'object' || Array.isArray(labels)) {
+      return t('metrics.governedMetric.unclassified')
+    }
+    const names = (labels as Record<string, unknown>)[groupValue]
+    if (!names || typeof names !== 'object' || Array.isArray(names)) {
+      return t('metrics.governedMetric.unclassified')
+    }
+    const localized = names as Record<string, unknown>
+    const keys = locale.value === 'zh' ? ['zh-CN', 'zh', 'default', 'en'] : ['en', 'default', 'zh-CN', 'zh']
+    return keys.map(key => localized[key]).find(value => typeof value === 'string' && value)
+      || Object.values(localized).find(value => typeof value === 'string' && value)
+      || t('metrics.governedMetric.unclassified')
+  }
+  return t(result.value?.result.countingUnit === 'journeys'
+    ? 'metrics.governedMetric.allJourneys'
+    : 'metrics.governedMetric.allPeople')
+}
+const funnelGroupDiagnosticValue = (groupValue: string | null) => {
+  const groupBy = props.definition?.definition.groupBy
+  if (typeof groupBy !== 'string' || !groupBy || !groupValue) return undefined
+  const labels = props.definition?.definition.valueLabels
+  if (!labels || typeof labels !== 'object' || Array.isArray(labels)) return groupValue
+  const names = (labels as Record<string, unknown>)[groupValue]
+  return names && typeof names === 'object' && !Array.isArray(names) ? undefined : groupValue
 }
 const retentionResult = computed(() => result.value?.result as Record<string, unknown>)
 const retentionBuckets = computed(() => (result.value?.result.buckets ?? []) as RetentionBucket[])
@@ -212,7 +275,8 @@ const formatMeasure = (value: unknown) => {
   if (typeof value !== 'number') return '—'
   const unit = numericResult.value.unit
   if (unit === 'MILLISECONDS') {
-    return `${new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }).format(value / 1000)} s`
+    const formatted = new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }).format(value / 1000)
+    return locale.value === 'zh' ? `${formatted} 秒` : `${formatted} s`
   }
   return new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(value)
 }
@@ -232,11 +296,16 @@ const formatMeasure = (value: unknown) => {
 .summary-grid strong { font-size: 18px; }
 .summary-primary { grid-column: span 3; }
 .summary-primary strong, .scalar-result strong { font-size: 32px; }
-.scalar-result { display: grid; min-height: 120px; place-items: center; }
+.scalar-result { display: grid; min-height: 120px; place-content: center; justify-items: center; gap: 6px; }
+.scalar-result span { color: var(--el-text-color-secondary); font-size: 12px; }
 .funnel-list { display: grid; gap: 14px; }
+.funnel-legend,
+.funnel-step { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(72px, auto) minmax(72px, auto); gap: 12px; align-items: center; }
+.funnel-legend { padding: 0 10px; color: var(--el-text-color-secondary); font-size: 11px; text-align: right; }
+.funnel-legend span:first-child { grid-column: 2; }
 .funnel-group { display: grid; gap: 8px; }
 .group-title { color: var(--el-text-color-secondary); font-size: 12px; }
-.funnel-step { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--el-fill-color-lighter); }
+.funnel-step { padding: 8px 10px; border-radius: 8px; background: var(--el-fill-color-lighter); }
 .funnel-step span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .funnel-step small { min-width: 54px; color: var(--el-text-color-secondary); text-align: right; }
 .retention-result { display: grid; gap: 12px; }

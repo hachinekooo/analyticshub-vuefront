@@ -28,6 +28,7 @@ const mountBar = (space: 'overview' | 'details') => shallowMount(MetricsControlB
       ElInput: true,
       Refresh: true,
       Setting: true,
+      MetricHelpIcon: { props: ['content'], template: '<span class="topic-help">{{ content }}</span>' },
     },
   },
 })
@@ -39,8 +40,8 @@ const mountDeclaredSpace = () => shallowMount(MetricsControlBar, {
       ...dashboardSpacesForTemplate('app'),
       {
         key: 'survey-insights',
-        displayName: { 'zh-CN': '调研分析', en: 'Survey Insights' },
-        description: 'Survey analytics',
+        displayName: { 'zh-CN': '评分与调研', en: 'Ratings & Surveys' },
+        description: 'iOS 1.1.8 起可用；发布前暂无数据属于正常情况。',
         defaultLayout: [],
         widgetTemplates: [],
         detailFilters: false,
@@ -67,6 +68,7 @@ const mountDeclaredSpace = () => shallowMount(MetricsControlBar, {
       ElInput: true,
       Refresh: true,
       Setting: true,
+      MetricHelpIcon: { props: ['content'], template: '<span class="topic-help">{{ content }}</span>' },
     },
   },
 })
@@ -103,6 +105,27 @@ describe('MetricsControlBar', () => {
     expect(wrapper.findAll('.filter-section')).toHaveLength(1)
     expect(wrapper.find('.filter-divider').exists()).toBe(false)
     expect(wrapper.findAll('.filter-group')).toHaveLength(1)
+    expect(wrapper.find('.topic-tabs').exists()).toBe(true)
+    expect(wrapper.find('.topic-tabs').text()).toContain('总览')
+    expect(wrapper.find('.topic-note').exists()).toBe(false)
+  })
+
+  it('separates view modes from analysis topics', async () => {
+    const analysis = mountDeclaredSpace()
+    const details = mountBar('details')
+
+    expect(analysis.find('.segmented-control').text()).toContain('运营分析')
+    expect(analysis.find('.segmented-control').text()).toContain('数据明细')
+    expect(analysis.find('.view-mode-note').exists()).toBe(false)
+    expect(details.find('.view-mode-note').exists()).toBe(false)
+    expect(analysis.find('.topic-tabs').text()).toContain('总览')
+    expect(analysis.find('.topic-tabs').text()).toContain('评分与调研')
+    expect(analysis.find('.topic-note').exists()).toBe(false)
+    expect(analysis.find('.topic-help').text()).toContain('iOS 1.1.8')
+    expect(details.find('.topic-tabs').exists()).toBe(false)
+
+    await details.find('.segmented-control button').trigger('click')
+    expect(details.emitted('update:mode')).toEqual([['analysis']])
   })
 
   it('offers layout editing in both overview and detailed-data workspaces', () => {
@@ -113,8 +136,7 @@ describe('MetricsControlBar', () => {
   it('uses the localized display name for a project-declared analytics space', () => {
     const wrapper = mountDeclaredSpace()
 
-    expect(wrapper.find('.segmented-control').text()).toContain('调研分析')
-    expect(wrapper.find('.workspace-context-note').text()).toBe('由当前项目声明，并根据埋点事件计算。')
+    expect(wrapper.find('.topic-tabs').text()).toContain('评分与调研')
     expect(wrapper.find('.filter-divider').exists()).toBe(false)
   })
 
@@ -122,9 +144,7 @@ describe('MetricsControlBar', () => {
     setLocale('en')
     const wrapper = mountDeclaredSpace()
 
-    expect(wrapper.find('.segmented-control').text()).toContain('Survey Insights')
-    expect(wrapper.find('.workspace-context-note').text()).toBe(
-      'Declared by this project and calculated from analytics events.',
-    )
+    expect(wrapper.find('.topic-tabs').text()).toContain('Ratings & Surveys')
+    expect(wrapper.find('.view-mode-note').exists()).toBe(false)
   })
 })

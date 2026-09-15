@@ -48,6 +48,14 @@ describe('AdminMetrics layout-editing interaction policy', () => {
     expect(source).toContain("t('analyticsFilters.trustedScopeLoadFailedTitle')")
   })
 
+  it('keeps the healthy trusted scope compact without weakening diagnostic warnings', () => {
+    expect(source).toContain("trustedScopeAlert.type === 'success'")
+    expect(source).toContain("t('analyticsFilters.trustedScopeCompact'")
+    expect(source).not.toContain("key: trustedSchemaPolicy?.propertyKey")
+    expect(source).toContain('class="trusted-scope-summary"')
+    expect(source).toMatch(/<el-alert\s+v-else-if="!isDetailWorkspace"/s)
+  })
+
   it('loads registered properties before the first product-funnel configuration', () => {
     expect(source.match(/Promise\.all\(\[loadSemanticDefinitions\(\), loadAnalyticsProperties\(\)\]\)/g)?.length)
       .toBeGreaterThanOrEqual(2)

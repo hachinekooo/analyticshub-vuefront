@@ -9,22 +9,30 @@ vi.mock('@/api/semantic', async importOriginal => {
   return { ...actual, getAnalyticsMetricResult: vi.fn() }
 })
 
-const response = (metricType: string, result: Record<string, unknown>) => ({
+const response = (
+  metricType: string,
+  result: Record<string, unknown>,
+  resultClassification = 'TRUSTED_SCHEMA',
+) => ({
   data: {
     data: {
       projectId: 'demo', metricKey: 'demo.metric', metricType,
       from: '2026-08-01T00:00:00Z', to: '2026-08-31T23:59:59Z',
-      resultClassification: 'TRUSTED_SCHEMA', diagnosticReason: null, result,
+      resultClassification, diagnosticReason: null, result,
     },
   },
 })
 
-const mountWidget = () => mount(GovernedMetricWidget, {
+const mountWidget = (
+  definition: Record<string, unknown> = {},
+  emptyDescription?: Record<string, string>,
+) => mount(GovernedMetricWidget, {
   props: {
     projectId: 'demo', metricKey: 'demo.metric', dateRange: null, refreshToken: 0,
+    emptyDescription,
     definition: {
       projectId: 'demo', metricKey: 'demo.metric', metricType: 'PROPERTY_BREAKDOWN',
-      displayName: { 'zh-CN': '操作偏好' }, definition: {}, description: '直接回答用户更喜欢哪种操作',
+      displayName: { 'zh-CN': '操作偏好' }, definition, description: '直接回答用户更喜欢哪种操作',
       active: true, createdAt: '', updatedAt: '',
     },
     semanticDefinitions: [{
@@ -41,7 +49,7 @@ const mountWidget = () => mount(GovernedMetricWidget, {
       },
     },
     stubs: {
-      ElTag: { template: '<span><slot /></span>' },
+      ElTag: { template: '<span class="classification"><slot /></span>' },
       ElAlert: true,
       ElEmpty: { props: ['description'], template: '<div class="metric-empty">{{ description }}</div>' },
       ElProgress: { props: ['percentage'], template: '<i :data-percentage="percentage" />' },
@@ -67,11 +75,27 @@ describe('GovernedMetricWidget', () => {
     expect(wrapper.text()).toContain('操作偏好')
     expect(wrapper.text()).toContain('直接跳过')
     expect(wrapper.text()).toContain('75%')
+    expect(wrapper.text()).toContain('3 条记录')
     expect(wrapper.get('[data-percentage="75"]').attributes('data-percentage')).toBe('75')
+    expect(wrapper.find('.classification').exists()).toBe(false)
+  })
+
+  it('only surfaces a classification badge when operator attention is required', async () => {
+    vi.mocked(getAnalyticsMetricResult).mockResolvedValue(response(
+      'EVENT_COUNT',
+      { occurrences: 2 },
+      'CROSS_VERSION_DIAGNOSTIC',
+    ) as never)
+
+    const wrapper = mountWidget()
+    await flushPromises()
+
+    expect(wrapper.get('.classification').text()).toBe('跨版本诊断')
   })
 
   it('renders governed funnel steps instead of falling back to an arbitrary number', async () => {
     vi.mocked(getAnalyticsMetricResult).mockResolvedValue(response('FUNNEL_CONVERSION', {
+      countingUnit: 'journeys',
       groups: [{
         groupValue: 'all',
         steps: [
@@ -84,11 +108,67 @@ describe('GovernedMetricWidget', () => {
     const wrapper = mountWidget()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('全部纳入统计的参与者')
+    expect(wrapper.text()).toContain('全部纳入统计的业务流程')
     expect(wrapper.text()).not.toContain('全部用户')
     expect(wrapper.text()).toContain('完成购买')
     expect(wrapper.text()).not.toContain('purchase_succeeded')
     expect(wrapper.text()).toContain('30%')
+    expect(wrapper.text()).toContain('业务流程数')
+    expect(wrapper.text()).toContain('占第一步比例')
+    expect(wrapper.text()).toContain('较上一步流失')
+    expect(wrapper.text()).toContain('70%')
+  })
+
+  it('uses declared business labels for funnel groups', async () => {
+    vi.mocked(getAnalyticsMetricResult).mockResolvedValue(response('FUNNEL_CONVERSION', {
+      countingUnit: 'actors',
+      groups: [{
+        groupValue: 'letters_home',
+        steps: [
+          { stepIndex: 1, eventType: 'purchase_succeeded', users: 3, conversionRate: 1, dropOffRate: 0 },
+          { stepIndex: 2, eventType: 'purchase_succeeded', users: 2, conversionRate: 2 / 3, dropOffRate: 1 / 3 },
+        ],
+      }],
+    }) as never)
+
+    const wrapper = mountWidget({
+      groupBy: 'entry_point',
+      valueLabels: { letters_home: { 'zh-CN': '信件首页', en: 'Letters Home' } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('信件首页')
+    expect(wrapper.text()).not.toContain('letters_home')
+  })
+
+  it('keeps unlabelled dimension values out of the primary operator copy', async () => {
+    vi.mocked(getAnalyticsMetricResult).mockResolvedValue(response('PROPERTY_BREAKDOWN', {
+      rows: [{ value: 'future_internal_value', missing: false, measure: 1, share: 1 }],
+    }) as never)
+
+    const wrapper = mountWidget()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('其他 / 未归类')
+    expect(wrapper.text()).not.toContain('future_internal_value')
+    expect(wrapper.get('.breakdown-label span').attributes('title')).toBe('future_internal_value')
+  })
+
+  it('uses the backend countingUnit contract for ungrouped journey funnels', async () => {
+    vi.mocked(getAnalyticsMetricResult).mockResolvedValue(response('FUNNEL_CONVERSION', {
+      countingUnit: 'journeys',
+      groups: [{
+        groupValue: null,
+        steps: [{ stepIndex: 1, eventType: 'purchase_succeeded', users: 1, conversionRate: 1, dropOffRate: 0 }],
+      }],
+    }) as never)
+
+    const wrapper = mountWidget()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('全部纳入统计的业务流程')
+    expect(wrapper.text()).toContain('业务流程数')
+    expect(wrapper.text()).not.toContain('全部纳入统计的用户')
   })
 
   it.each([
@@ -102,7 +182,20 @@ describe('GovernedMetricWidget', () => {
     const wrapper = mountWidget()
     await flushPromises()
 
-    expect(wrapper.get('.metric-empty').text()).toBe('暂无数据')
+    expect(wrapper.get('.metric-empty').text()).toBe('所选时间范围内没有记录')
+  })
+
+  it('uses the dashboard-declared explanation when a future metric has no records', async () => {
+    vi.mocked(getAnalyticsMetricResult).mockResolvedValue(response('PROPERTY_BREAKDOWN', { rows: [] }) as never)
+
+    const wrapper = mountWidget({}, {
+      'zh-CN': '此指标从 iOS 1.1.8 开始记录；当前时间范围内没有记录。',
+      en: 'This metric is collected from iOS 1.1.8; no records exist in this date range.',
+    })
+    await flushPromises()
+
+    expect(wrapper.get('.metric-empty').text())
+      .toBe('此指标从 iOS 1.1.8 开始记录；当前时间范围内没有记录。')
   })
 
   it('clears stale results and loading when the widget becomes invalid during a request', async () => {

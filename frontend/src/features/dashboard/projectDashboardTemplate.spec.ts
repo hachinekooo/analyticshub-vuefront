@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AdminDashboard } from '@/api/dashboard'
 import {
   cloneDashboardLayout,
+  dashboardSpaceForViewMode,
   dashboardSpacesForProject,
   dashboardSpacesForTemplate,
 } from './projectDashboardTemplate'
@@ -82,5 +83,13 @@ describe('dashboardSpacesForProject', () => {
     const spaces = dashboardSpacesForProject('app', [dashboard('survey-insights')])
 
     expect(spaces.some((space) => space.key === 'survey-insights')).toBe(true)
+  })
+
+  it('restores the last analysis topic when leaving detailed records', () => {
+    const spaces = dashboardSpacesForProject('app', [dashboard('survey-insights')])
+
+    expect(dashboardSpaceForViewMode(spaces, 'details')?.key).toBe('details')
+    expect(dashboardSpaceForViewMode(spaces, 'analysis', 'survey-insights')?.key)
+      .toBe('survey-insights')
   })
 })

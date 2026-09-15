@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { MetricsGranularity } from '@/api/metrics'
-import type { DashboardSpaceDefinition, DashboardSpaceKey } from '@/features/dashboard/projectDashboardTemplate'
+import {
+  dashboardViewMode,
+  type DashboardSpaceDefinition,
+  type DashboardSpaceKey,
+  type DashboardViewMode,
+} from '@/features/dashboard/projectDashboardTemplate'
 import { useI18n } from '@/i18n'
+import MetricHelpIcon from '@/components/metrics/MetricHelpIcon.vue'
 
 const props = defineProps<{
   space: DashboardSpaceKey
@@ -18,6 +24,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:space': [value: DashboardSpaceKey]
+  'update:mode': [value: DashboardViewMode]
   'update:dateRange': [value: string[] | null]
   'update:granularity': [value: MetricsGranularity]
   'update:userId': [value: string]
@@ -30,6 +37,13 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 const activeWorkspace = computed(() => props.spaces.find((item) => item.key === props.space))
 const isDetailSpace = computed(() => activeWorkspace.value?.detailFilters === true)
+const analysisSpaces = computed(() => props.spaces.filter((item) => !item.detailFilters))
+const activeViewMode = computed(() => activeWorkspace.value ? dashboardViewMode(activeWorkspace.value) : 'analysis')
+const activeWorkspaceDescription = computed(() => {
+  if (activeViewMode.value !== 'analysis') return ''
+  if (activeWorkspace.value?.descriptionKey) return t(activeWorkspace.value.descriptionKey)
+  return activeWorkspace.value?.description || ''
+})
 const workspaceLabel = (workspace: DashboardSpaceDefinition) => {
   if (workspace.labelKey) return t(workspace.labelKey)
   const preferred = locale.value === 'zh'
@@ -39,29 +53,57 @@ const workspaceLabel = (workspace: DashboardSpaceDefinition) => {
     || Object.values(workspace.displayName)[0]
     || workspace.key
 }
+const selectViewMode = (mode: DashboardViewMode) => {
+  if (mode !== activeViewMode.value) emit('update:mode', mode)
+}
 </script>
 
 <template>
   <section class="control-card">
     <div class="control-toolbar">
-      <div class="view-switcher">
-        <span class="control-label">{{ t('metrics.workspace') }}</span>
-        <div class="segmented-control">
-          <button
-            v-for="workspace in spaces"
-            :key="workspace.key"
-            type="button"
-            :class="{ 'is-active': space === workspace.key }"
-            :aria-pressed="space === workspace.key"
-            :disabled="editing"
-            @click="emit('update:space', workspace.key)"
-          >
-            {{ workspaceLabel(workspace) }}
-          </button>
+      <div class="workspace-navigation">
+        <div class="navigation-row view-switcher">
+          <span class="control-label">{{ t('metrics.viewModes.label') }}</span>
+          <div class="segmented-control" role="group" :aria-label="t('metrics.viewModes.label')">
+            <button
+              type="button"
+              :class="{ 'is-active': activeViewMode === 'analysis' }"
+              :aria-pressed="activeViewMode === 'analysis'"
+              :disabled="editing"
+              @click="selectViewMode('analysis')"
+            >
+              {{ t('metrics.viewModes.analysis') }}
+            </button>
+            <button
+              type="button"
+              :class="{ 'is-active': activeViewMode === 'details' }"
+              :aria-pressed="activeViewMode === 'details'"
+              :disabled="editing"
+              @click="selectViewMode('details')"
+            >
+              {{ t('metrics.viewModes.details') }}
+            </button>
+          </div>
         </div>
-        <p v-if="activeWorkspace?.projectDeclared" class="workspace-context-note">
-          {{ t('metrics.projectDeclaredWorkspace') }}
-        </p>
+        <div v-if="activeViewMode === 'analysis'" class="navigation-row topic-switcher">
+          <span class="control-label topic-label">
+            {{ t('metrics.analysisTopics') }}
+            <MetricHelpIcon v-if="activeWorkspaceDescription" :content="activeWorkspaceDescription" />
+          </span>
+          <div class="topic-tabs" role="group" :aria-label="t('metrics.analysisTopics')">
+            <button
+              v-for="workspace in analysisSpaces"
+              :key="workspace.key"
+              type="button"
+              :class="{ 'is-active': space === workspace.key }"
+              :aria-pressed="space === workspace.key"
+              :disabled="editing"
+              @click="emit('update:space', workspace.key)"
+            >
+              {{ workspaceLabel(workspace) }}
+            </button>
+          </div>
+        </div>
       </div>
       <div class="control-actions">
         <el-button type="primary" :loading="refreshing" @click="emit('apply')">
@@ -153,17 +195,20 @@ const workspaceLabel = (workspace: DashboardSpaceDefinition) => {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 .control-toolbar,
-.view-switcher,
+.navigation-row,
 .control-actions {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.control-toolbar { justify-content: space-between; padding: 16px 18px; }
+.control-toolbar { align-items: flex-start; justify-content: space-between; padding: 16px 18px; }
+.workspace-navigation { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 12px; }
 .control-label,
 .filter-heading { color: var(--el-text-color-secondary); font-size: 12px; font-weight: 700; }
+.topic-label { display: inline-flex; align-items: center; gap: 4px; }
 .segmented-control { display: flex; gap: 3px; padding: 3px; background: #e8e8ed; border-radius: 9px; }
-.segmented-control button {
+.segmented-control button,
+.topic-tabs button {
   min-width: 92px;
   padding: 8px 12px;
   color: var(--el-text-color-secondary);
@@ -173,7 +218,12 @@ const workspaceLabel = (workspace: DashboardSpaceDefinition) => {
   cursor: pointer;
 }
 .segmented-control button.is-active { color: #1d1d1f; font-weight: 600; background: white; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14); }
-.workspace-context-note { margin: 6px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.45; }
+.topic-tabs { display: flex; min-width: 0; flex-wrap: wrap; gap: 6px; }
+.topic-tabs button { min-width: 0; border: 1px solid var(--el-border-color-lighter); background: var(--el-fill-color-blank); }
+.topic-tabs button:hover { color: var(--el-color-primary); border-color: var(--el-color-primary-light-5); }
+.topic-tabs button.is-active { color: var(--el-color-primary); font-weight: 600; border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
+.segmented-control button:disabled,
+.topic-tabs button:disabled { cursor: not-allowed; opacity: 0.55; }
 .filter-section { padding: 14px 18px; border-top: 1px solid var(--el-border-color-lighter); }
 .combined-filters { display: flex; align-items: stretch; gap: 20px; }
 .filter-group { min-width: 0; }
@@ -194,6 +244,7 @@ const workspaceLabel = (workspace: DashboardSpaceDefinition) => {
 }
 @media (max-width: 760px) {
   .control-toolbar { align-items: flex-start; flex-direction: column; }
+  .navigation-row { width: 100%; align-items: flex-start; flex-direction: column; }
   .control-actions { width: 100%; }
   .control-actions :deep(.el-button) { flex: 1; }
   .filter-form,

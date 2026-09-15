@@ -1,6 +1,6 @@
 <template>
   <div class="admin-container">
-    <PageHeader :title="t('metrics.title')" :subtitle="t('metrics.subtitle')" />
+    <PageHeader :title="t('metrics.title')" />
 
     <MetricsControlBar
       :space="activeSpace"
@@ -18,11 +18,23 @@
       @update:user-id="filters.userId = $event"
       @update:resolved-actor-id="filters.resolvedActorId = $event"
       @update:device-id="filters.deviceId = $event"
+      @update:mode="selectViewMode"
       @apply="applyFilters"
       @customize="startLayoutEditing"
     />
 
+    <div
+      v-if="!isDetailWorkspace && trustedScopeAlert.type === 'success'"
+      class="trusted-scope-summary"
+      role="status"
+    >
+      <span class="trusted-scope-indicator" aria-hidden="true" />
+      <span>{{ t('analyticsFilters.trustedScopeCompact') }}</span>
+      <MetricHelpIcon :content="trustedScopeAlert.description" />
+    </div>
+
     <el-alert
+      v-else-if="!isDetailWorkspace"
       class="trusted-analysis-scope"
       :type="trustedScopeAlert.type"
       :closable="false"
@@ -32,6 +44,7 @@
     />
 
     <AnalyticsPropertyFilters
+      v-if="!isDetailWorkspace"
       ref="analyticsPropertyFiltersRef"
       v-model="filters.propertyFilters"
       :project-id="filters.projectId"
@@ -281,6 +294,7 @@
                   :project-id="filters.projectId"
                   :metric-key="typeof item.config?.metricKey === 'string' ? item.config.metricKey : ''"
                   :title="getWidgetLabel(item)"
+                  :empty-description="metricEmptyDescription(item)"
                   :definition="metricDefinitionForWidget(item)"
                   :semantic-definitions="semanticDefinitions"
                   :date-range="extensionDateRange"
@@ -691,9 +705,11 @@ import { getApiErrorMessage as getErrorMessage } from '@/utils/apiError'
 import { projectIdFromParam, projectRoute } from '@/utils/projectRoutes'
 import {
   cloneDashboardLayout,
+  dashboardSpaceForViewMode,
   dashboardSpacesForProject,
   type DashboardLayoutItem,
   type DashboardSpaceKey,
+  type DashboardViewMode,
 } from '@/features/dashboard/projectDashboardTemplate'
 import {
   dateRangeForDashboardPreset,
@@ -844,6 +860,7 @@ const dashboardSpaces = computed(() => dashboardSpacesForProject(
   serverDashboards.value,
 ))
 const activeSpace = ref<DashboardSpaceKey>(dashboardSpaces.value[0]!.key)
+const lastAnalysisSpace = ref<DashboardSpaceKey>(dashboardSpaces.value[0]!.key)
 const dashboardLayout = ref<DashboardItem[]>([])
 const dashboardDefaultRange = ref<DashboardDefaultRange>('7d')
 const dashboardSaving = ref(false)
@@ -1201,6 +1218,12 @@ const requireProject = () => {
 const activeSpaceDefinition = computed(() =>
   dashboardSpaces.value.find((space) => space.key === activeSpace.value) ?? dashboardSpaces.value[0]!,
 )
+const isDetailWorkspace = computed(() => activeSpaceDefinition.value.detailFilters)
+
+const selectViewMode = (mode: DashboardViewMode) => {
+  const target = dashboardSpaceForViewMode(dashboardSpaces.value, mode, lastAnalysisSpace.value)
+  if (target) activeSpace.value = target.key
+}
 
 const widgetLabelKeys: Record<string, string> = {
   'core.overview': 'metrics.overview',
@@ -1849,6 +1872,12 @@ const getWidgetLabel = (item: DashboardItem) => {
 const metricDefinitionForWidget = (item: DashboardItem) => {
   const metricKey = typeof item.config?.metricKey === 'string' ? item.config.metricKey : ''
   return analyticsMetricDefinitions.value.find(metric => metric.metricKey === metricKey)
+}
+
+const metricEmptyDescription = (item: DashboardItem) => {
+  const value = item.config?.emptyState
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  return value as Record<string, string>
 }
 
 const hasCustomWidgetTitle = (item: DashboardItem) =>
@@ -2812,6 +2841,8 @@ const activateWorkspace = async (projectChanged: boolean) => {
 }
 
 watch(activeSpace, () => {
+  const selected = dashboardSpaces.value.find((space) => space.key === activeSpace.value)
+  if (selected && !selected.detailFilters) lastAnalysisSpace.value = selected.key
   if (suppressNextSpaceActivation) {
     suppressNextSpaceActivation = false
     return
@@ -2883,6 +2914,23 @@ onUnmounted(() => {
   color: #1d1d1f;
 }
 
+.trusted-scope-summary {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  margin: -8px 0 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.trusted-scope-indicator {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--el-color-success);
+}
 .trusted-analysis-scope { margin: -8px 0 18px; }
 
 .widget-size-fields {

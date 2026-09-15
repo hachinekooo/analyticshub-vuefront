@@ -2,6 +2,7 @@ import type { ProjectAnalysisTemplate } from '@/api/admin'
 import type { AdminDashboard } from '@/api/dashboard'
 
 export type DashboardSpaceKey = string
+export type DashboardViewMode = 'analysis' | 'details'
 
 export interface DashboardLayoutItem {
   x: number
@@ -18,8 +19,9 @@ export interface DashboardLayoutItem {
 export interface DashboardSpaceDefinition {
   key: DashboardSpaceKey
   labelKey?: string
+  descriptionKey?: string
   displayName: Readonly<Record<string, string>>
-  description: string
+  description?: string
   defaultLayout: readonly DashboardLayoutItem[]
   widgetTemplates: readonly DashboardLayoutItem[]
   detailFilters: boolean
@@ -80,8 +82,8 @@ const buildSpaceDefinitions = (
   {
     key: 'overview',
     labelKey: 'metrics.spaces.overview',
+    descriptionKey: 'metrics.spaces.overviewDescription',
     displayName: { 'zh-CN': '数据大屏', en: 'Dashboard' },
-    description: 'Customizable project trends and analysis workspace',
     defaultLayout: overviewLayout,
     widgetTemplates: overviewWidgets,
     detailFilters: false,
@@ -89,8 +91,8 @@ const buildSpaceDefinitions = (
   {
     key: 'details',
     labelKey: 'metrics.spaces.details',
+    descriptionKey: 'metrics.spaces.detailsDescription',
     displayName: { 'zh-CN': '明细数据', en: 'Detailed Data' },
-    description: 'Customizable raw-record workspace supported by the selected project template',
     defaultLayout: detailsLayout,
     widgetTemplates: detailsLayout,
     detailFilters: true,
@@ -137,6 +139,7 @@ export const dashboardSpacesForProject = (
     return {
       ...space,
       displayName: dashboard.displayName,
+      descriptionKey: dashboard.description ? undefined : space.descriptionKey,
       description: dashboard.description || space.description,
       defaultLayout: dashboardLayoutFromDefinition(dashboard),
     }
@@ -154,6 +157,21 @@ export const dashboardSpacesForProject = (
       projectDeclared: true,
     }))
   return [...builtInSpaces, ...declaredSpaces]
+}
+
+export const dashboardViewMode = (space: DashboardSpaceDefinition): DashboardViewMode =>
+  space.detailFilters ? 'details' : 'analysis'
+
+export const dashboardSpaceForViewMode = (
+  spaces: readonly DashboardSpaceDefinition[],
+  mode: DashboardViewMode,
+  preferredAnalysisSpace?: DashboardSpaceKey,
+) => {
+  const candidates = spaces.filter((space) => dashboardViewMode(space) === mode)
+  if (mode === 'analysis' && preferredAnalysisSpace) {
+    return candidates.find((space) => space.key === preferredAnalysisSpace) ?? candidates[0]
+  }
+  return candidates[0]
 }
 
 export const cloneDashboardLayout = (layout: readonly DashboardLayoutItem[]) =>
