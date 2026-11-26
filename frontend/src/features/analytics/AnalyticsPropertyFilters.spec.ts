@@ -6,17 +6,13 @@ import { getAnalyticsPropertyDefinitions } from '@/api/semantic'
 import { setLocale } from '@/i18n'
 
 vi.mock('@/api/semantic', () => ({ getAnalyticsPropertyDefinitions: vi.fn() }))
+vi.mock('@/components/metrics/MetricHelpIcon.vue', () => ({ default: { render: () => null } }))
 
-const SlotStub = defineComponent({ template: '<div><slot /></div>' })
+const PickerStub = defineComponent({ props: ['options'], template: '<div>{{ options.map(item => item.label).join(" ") }}</div>' })
 const ButtonStub = defineComponent({
   emits: ['click'],
   template: '<button type="button" @click="$emit(\'click\')"><slot /></button>',
 })
-const OptionStub = defineComponent({
-  props: ['label'],
-  template: '<span>{{ label }}</span>',
-})
-
 const deferred = <T>() => {
   let resolve!: (value: T) => void
   const promise = new Promise<T>(done => { resolve = done })
@@ -63,10 +59,9 @@ describe('AnalyticsPropertyFilters', () => {
       props: { projectId: 'project_a', modelValue: [] },
       global: {
         stubs: {
-          ElButton: ButtonStub,
-          ElSelect: SlotStub,
-          ElOption: OptionStub,
-          ElInput: true,
+          Button: ButtonStub,
+          ChoicePicker: PickerStub,
+          Input: true,
         },
       },
     })
@@ -97,10 +92,9 @@ describe('AnalyticsPropertyFilters', () => {
       },
       global: {
         stubs: {
-          ElButton: ButtonStub,
-          ElSelect: SlotStub,
-          ElOption: OptionStub,
-          ElInput: true,
+          Button: ButtonStub,
+          ChoicePicker: PickerStub,
+          Input: true,
         },
       },
     })
@@ -123,10 +117,9 @@ describe('AnalyticsPropertyFilters', () => {
       },
       global: {
         stubs: {
-          ElButton: ButtonStub,
-          ElSelect: SlotStub,
-          ElOption: OptionStub,
-          ElInput: true,
+          Button: ButtonStub,
+          ChoicePicker: PickerStub,
+          Input: true,
         },
       },
     })
@@ -146,10 +139,9 @@ describe('AnalyticsPropertyFilters', () => {
       },
       global: {
         stubs: {
-          ElButton: ButtonStub,
-          ElSelect: SlotStub,
-          ElOption: OptionStub,
-          ElInput: true,
+          Button: ButtonStub,
+          ChoicePicker: PickerStub,
+          Input: true,
         },
       },
     })
@@ -174,10 +166,9 @@ describe('AnalyticsPropertyFilters', () => {
       props: { projectId: 'project_a', modelValue },
       global: {
         stubs: {
-          ElButton: ButtonStub,
-          ElSelect: SlotStub,
-          ElOption: OptionStub,
-          ElInput: true,
+          Button: ButtonStub,
+          ChoicePicker: PickerStub,
+          Input: true,
         },
       },
     })

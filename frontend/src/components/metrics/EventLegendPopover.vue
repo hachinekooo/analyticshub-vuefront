@@ -1,14 +1,11 @@
 <template>
-  <el-popover placement="bottom-end" trigger="click" :width="380">
-    <template #reference>
-      <el-button class="event-legend-trigger" link size="small">
-        <el-icon><Collection /></el-icon>
+  <Popover><PopoverTrigger as-child>
+      <Button class="event-legend-trigger" type="button" variant="ghost" size="sm">
+        <span data-slot="icon"><BookOpenIcon /></span>
         <span>{{ t('metrics.eventLegend.trigger') }}</span>
         <span class="event-legend-count">{{ uniqueEvents.length }}</span>
-      </el-button>
-    </template>
-
-    <section class="event-legend" :aria-label="t('metrics.eventLegend.title')">
+      </Button>
+    </PopoverTrigger><PopoverContent side="bottom" align="end" :style="{ width: 'min(380px, calc(100vw - 2rem))' }"><section class="event-legend" :aria-label="t('metrics.eventLegend.title')">
       <header class="event-legend-header">
         <strong>{{ t('metrics.eventLegend.title') }}</strong>
         <span>{{ t('metrics.eventLegend.pageScope') }}</span>
@@ -25,13 +22,14 @@
           <code class="event-legend-key">{{ event.eventKey }}</code>
         </article>
       </div>
-    </section>
-  </el-popover>
+    </section></PopoverContent></Popover>
 </template>
 
 <script setup lang="ts">
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { Button } from '@/components/ui/button'
 import { computed } from 'vue'
-import { Collection } from '@element-plus/icons-vue'
+import { BookOpenIcon } from '@lucide/vue'
 import SemanticEventLabel from '@/components/metrics/SemanticEventLabel.vue'
 import { useI18n } from '@/i18n'
 import {
@@ -50,15 +48,15 @@ const uniqueEvents = computed(() => uniqueSemanticEvents(props.events))
 <style scoped>
 .event-legend-trigger {
   min-height: 28px;
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
 }
 
 .event-legend-count {
   min-width: 20px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--el-fill-color-light);
-  color: var(--el-text-color-regular);
+  background: var(--muted);
+  color: var(--foreground);
   font-variant-numeric: tabular-nums;
 }
 
@@ -68,11 +66,11 @@ const uniqueEvents = computed(() => uniqueSemanticEvents(props.events))
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 10px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--border);
 }
 
 .event-legend-header span {
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 
@@ -86,12 +84,12 @@ const uniqueEvents = computed(() => uniqueSemanticEvents(props.events))
 }
 
 .event-legend-item + .event-legend-item {
-  border-top: 1px solid var(--el-border-color-extra-light);
+  border-top: 1px solid var(--border-color-extra-light);
 }
 
 .event-legend-description {
   margin: 5px 0 7px;
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -102,8 +100,8 @@ const uniqueEvents = computed(() => uniqueSemanticEvents(props.events))
   padding: 2px 6px;
   overflow: hidden;
   border-radius: 5px;
-  background: var(--el-fill-color-light);
-  color: var(--el-text-color-regular);
+  background: var(--muted);
+  color: var(--foreground);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;

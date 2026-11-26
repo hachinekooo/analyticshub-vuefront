@@ -66,6 +66,15 @@ const dashboard = (key: string, active = true): AdminDashboard => ({
 })
 
 describe('dashboardSpacesForProject', () => {
+  it('orders declared topics by their configured order rather than the API update order', () => {
+    const later = dashboard('later')
+    const earlier = dashboard('earlier')
+    later.definition.topicOrder = 20
+    earlier.definition.topicOrder = 10
+    expect(dashboardSpacesForProject('app', [later, dashboard('manual'), earlier]).map(space => space.key))
+      .toEqual(['overview', 'details', 'earlier', 'later', 'manual'])
+  })
+
   it('adds active project-declared dashboards after the built-in workspaces', () => {
     const spaces = dashboardSpacesForProject('app', [
       dashboard('overview'),

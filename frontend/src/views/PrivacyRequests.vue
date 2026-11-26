@@ -1,170 +1,102 @@
 <template>
   <div class="admin-container">
-    <PageHeader :title="t('privacy.title')" :subtitle="t('privacy.subtitle')">
+    <PageHeader :title="t('privacy.title')">
       <template #actions>
-        <el-tooltip :content="t('buttons.refresh')" placement="top">
-          <el-button :aria-label="t('buttons.refresh')" type="primary" :loading="loading" circle plain @click="loadRequests">
-            <el-icon><Refresh /></el-icon>
-          </el-button>
-        </el-tooltip>
+        <Tooltip><TooltipTrigger as-child>
+          <Button :aria-label="t('buttons.refresh')" @click="loadRequests" :aria-busy="loading" :disabled="Boolean(loading)" type="button" variant="outline" size="icon-sm">
+            <span data-slot="icon"><Refresh /></span>
+          </Button>
+        </TooltipTrigger><TooltipContent class="max-w-xs whitespace-normal">{{ t('buttons.refresh') }}</TooltipContent></Tooltip>
       </template>
     </PageHeader>
 
     <div class="content-card">
       <div class="filter-bar">
-        <el-form :model="filters" inline label-position="top" class="filter-form">
-          <el-form-item :label="t('filters.dateRange')">
-            <el-date-picker
-              v-model="filters.dateRange"
-              type="daterange"
-              unlink-panels
-              format="YYYY-MM-DD"
-              value-format="YYYY-MM-DD"
-              :start-placeholder="t('filters.startDate')"
-              :end-placeholder="t('filters.endDate')"
-              :range-separator="t('filters.rangeSeparator')"
-              style="width: 270px"
-            />
-          </el-form-item>
-          <el-form-item :label="t('privacy.filters.status')">
-            <el-select v-model="filters.status" clearable :placeholder="t('privacy.filters.status')" style="width: 150px">
-              <el-option v-for="status in privacyStatuses" :key="status" :label="statusLabel(status)" :value="status" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('privacy.filters.type')">
-            <el-select v-model="filters.requestType" clearable :placeholder="t('privacy.filters.type')" style="width: 130px">
-              <el-option label="EXPORT" value="EXPORT" />
-              <el-option label="DELETE" value="DELETE" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('privacy.filters.processor')">
-            <el-select v-model="filters.processor" clearable :placeholder="t('privacy.filters.processor')" style="width: 150px">
-              <el-option label="ANALYTICSHUB" value="ANALYTICSHUB" />
-              <el-option label="POSTHOG" value="POSTHOG" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('filters.userId')">
-            <el-input v-model="filters.userId" clearable :placeholder="t('filters.userId')" style="width: 180px" />
-          </el-form-item>
-          <el-form-item :label="t('privacy.filters.queue')">
-            <el-switch
-              v-model="filters.openOnly"
-              :disabled="Boolean(filters.status)"
-              :active-text="t('privacy.filters.openOnly')"
-            />
-          </el-form-item>
-          <el-form-item>
-            <el-button type="primary" :loading="loading" @click="applyFilters">
-              <el-icon class="el-icon--left"><Search /></el-icon>
+        <form class="filter-form" data-layout="inline" @submit.prevent>
+          <div data-slot="field"><div class="field-label">{{ t('filters.dateRange') }}</div><DateRangeField @validity-change="dateRangeValid = $event" v-model="filters.dateRange" style="width: 270px" /></div>
+          <div data-slot="field"><div class="field-label">{{ t('privacy.filters.status') }}</div><ChoicePicker :label="t('privacy.filters.status')" v-model="filters.status" clearable :placeholder="t('privacy.filters.status')" style="width: 150px" :options="[...(privacyStatuses).map(status => ({ value: status, label: statusLabel(status) }))]" /></div>
+          <div data-slot="field"><div class="field-label">{{ t('privacy.filters.type') }}</div><ChoicePicker :label="t('privacy.filters.type')" v-model="filters.requestType" clearable :placeholder="t('privacy.filters.type')" style="width: 130px" :options="[{ value: 'EXPORT', label: 'EXPORT' }, { value: 'DELETE', label: 'DELETE' }]" /></div>
+          <div data-slot="field"><div class="field-label">{{ t('privacy.filters.processor') }}</div><ChoicePicker :label="t('privacy.filters.processor')" v-model="filters.processor" clearable :placeholder="t('privacy.filters.processor')" style="width: 150px" :options="[{ value: 'ANALYTICSHUB', label: 'ANALYTICSHUB' }, { value: 'POSTHOG', label: 'POSTHOG' }]" /></div>
+          <div data-slot="field"><div class="field-label">{{ t('filters.userId') }}</div><Input :aria-label="t('filters.userId')" v-model="filters.userId" :placeholder="t('filters.userId')" style="width: 180px" /></div>
+          <div data-slot="field"><div class="field-label">{{ t('privacy.filters.queue') }}</div><label class="inline-flex items-center gap-2 text-sm"><Switch v-model="filters.openOnly" :disabled="Boolean(filters.status)" /><span>{{ t('privacy.filters.openOnly') }}</span></label></div>
+          <div data-slot="field"><Button @click="applyFilters" :aria-busy="loading" :disabled="loading || !dateRangeValid" type="button" variant="default" size="default">
+              <span data-slot="icon"><Search /></span>
               {{ t('buttons.applyFilters') }}
-            </el-button>
-          </el-form-item>
-        </el-form>
+            </Button></div>
+        </form>
       </div>
 
-      <el-table :data="requests.items" v-loading="loading" size="small" class="request-table">
-        <el-table-column prop="requestId" :label="t('privacy.tables.requestId')" min-width="210" show-overflow-tooltip />
-        <el-table-column prop="requestType" :label="t('privacy.tables.type')" min-width="100">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.requestType === 'DELETE' ? 'danger' : 'primary'" effect="light">
+      <DataTable class="request-table" :rows="requests.items" :column-count="10" :busy="loading">
+        <template #header>
+          <TableHead style="min-width: 210px">{{ t('privacy.tables.requestId') }}</TableHead>
+          <TableHead style="min-width: 100px">{{ t('privacy.tables.type') }}</TableHead>
+          <TableHead style="min-width: 130px">{{ t('privacy.tables.processor') }}</TableHead>
+          <TableHead style="min-width: 130px">{{ t('tables.status') }}</TableHead>
+          <TableHead style="min-width: 190px">{{ t('privacy.tables.nextStep') }}</TableHead>
+          <TableHead style="min-width: 180px">{{ t('privacy.tables.email') }}</TableHead>
+          <TableHead style="min-width: 150px">{{ t('tables.userId') }}</TableHead>
+          <TableHead style="min-width: 170px">{{ t('privacy.tables.requestedAt') }}</TableHead>
+          <TableHead style="min-width: 120px">{{ t('privacy.tables.operator') }}</TableHead>
+          <TableHead class="table-row-actions" style="min-width: 112px">{{ t('buttons.actions') }}</TableHead>
+        </template>
+        <template #row="{ row }">
+          <TableCell>{{ row.requestId }}</TableCell>
+          <TableCell><Badge :variant="(row.requestType === 'DELETE' ? 'danger' : 'primary') === 'danger' ? 'destructive' : 'secondary'">
               {{ row.requestType }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="processor" :label="t('privacy.tables.processor')" min-width="130" />
-        <el-table-column prop="status" :label="t('tables.status')" min-width="130">
-          <template #default="{ row }">
-            <el-tag size="small" :type="statusTagType(row.status)" effect="light">
+            </Badge></TableCell>
+          <TableCell>{{ row.processor }}</TableCell>
+          <TableCell><Badge :variant="(statusTagType(row.status)) === 'danger' ? 'destructive' : 'secondary'">
               {{ statusLabel(row.status) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('privacy.tables.nextStep')" min-width="190">
-          <template #default="{ row }">
-            <span class="next-step">{{ nextStepLabel(row) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="contactEmail" :label="t('privacy.tables.email')" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="userId" :label="t('tables.userId')" min-width="150" show-overflow-tooltip />
-        <el-table-column prop="requestedAt" :label="t('privacy.tables.requestedAt')" min-width="170">
-          <template #default="{ row }">{{ formatDateTime(row.requestedAt) }}</template>
-        </el-table-column>
-        <el-table-column prop="operator" :label="t('privacy.tables.operator')" min-width="120" show-overflow-tooltip />
-        <el-table-column :label="t('buttons.actions')" fixed="right" min-width="340">
-          <template #default="{ row }">
-            <div class="row-actions">
-              <el-button size="small" @click="openDetail(row)">{{ t('privacy.actions.detail') }}</el-button>
-              <el-button
-                v-if="row.status === 'SUBMITTED'"
-                size="small"
-                type="primary"
-                @click="openStartProcessing(row)"
-              >
+            </Badge></TableCell>
+          <TableCell><span class="next-step">{{ nextStepLabel(row) }}</span></TableCell>
+          <TableCell>{{ row.contactEmail }}</TableCell>
+          <TableCell>{{ row.userId }}</TableCell>
+          <TableCell>{{ formatDateTime(row.requestedAt) }}</TableCell>
+          <TableCell>{{ row.operator }}</TableCell>
+          <TableCell class="table-row-actions"><div class="row-actions max-w-36">
+              <Button @click="openDetail(row)" type="button" variant="outline" size="sm">{{ t('privacy.actions.detail') }}</Button>
+              <Button v-if="row.status === 'SUBMITTED'" @click="openStartProcessing(row)" type="button" variant="default" size="sm">
                 {{ t('privacy.actions.startProcessing') }}
-              </el-button>
-              <el-button
-                v-else-if="isExecutable(row)"
-                size="small"
-                :type="row.requestType === 'DELETE' ? 'danger' : 'primary'"
-                @click="openExecution(row)"
-              >
+              </Button>
+              <Button v-else-if="isExecutable(row)" @click="openExecution(row)" type="button" variant="outline" size="sm">
                 {{ row.requestType === 'DELETE'
                   ? t('privacy.actions.anonymize')
                   : t('privacy.actions.export') }}
-              </el-button>
-              <el-button
-                v-else-if="row.status === 'IN_PROGRESS'"
-                size="small"
-                type="primary"
-                @click="openUpdate(row)"
-              >
+              </Button>
+              <Button v-else-if="row.status === 'IN_PROGRESS'" @click="openUpdate(row)" type="button" variant="default" size="sm">
                 {{ t('privacy.actions.completeProcessing') }}
-              </el-button>
-              <el-button
-                v-if="!isFinalStatus(row.status)"
-                size="small"
-                text
-                @click="openUpdate(row)"
-              >
+              </Button>
+              <Button v-if="!isFinalStatus(row.status)" @click="openUpdate(row)" type="button" variant="ghost" size="sm">
                 {{ t('privacy.actions.otherActions') }}
-              </el-button>
-              <el-button v-if="isFinalStatus(row.status)" size="small" text @click="openNotify(row)">
+              </Button>
+              <Button v-if="isFinalStatus(row.status)" @click="openNotify(row)" type="button" variant="ghost" size="sm">
                 {{ t('privacy.actions.notify') }}
-              </el-button>
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
+              </Button>
+            </div></TableCell>
+        </template>
+      </DataTable>
 
       <div class="table-footer">
-        <el-pagination
-          layout="total, sizes, prev, pager, next"
-          :total="requests.total"
-          :page-size="filters.pageSize"
-          :current-page="filters.page"
-          :page-sizes="[20, 50, 100]"
-          @size-change="handlePageSizeChange"
-          @current-change="handlePageChange"
-        />
+        <TablePagination :disabled="loading" :total="requests.total" :page-size="filters.pageSize" :page="filters.page" :page-sizes="[20, 50, 100]" @update:page-size="handlePageSizeChange" @update:page="handlePageChange" />
       </div>
     </div>
 
-    <el-drawer v-model="detailVisible" :title="t('privacy.detailTitle')" size="620px">
-      <div v-loading="detailLoading" class="detail-body">
+    <ModalPanel v-model:open="detailVisible" :title="t('privacy.detailTitle')" max-width="620px" placement="side">
+      <div :aria-busy="Boolean(detailLoading)" class="detail-body">
       <template v-if="selectedDetail">
-        <el-descriptions :column="1" border>
-          <el-descriptions-item :label="t('privacy.tables.requestId')">{{ selectedDetail.requestId }}</el-descriptions-item>
-          <el-descriptions-item :label="t('privacy.tables.type')">{{ selectedDetail.requestType }}</el-descriptions-item>
-          <el-descriptions-item :label="t('privacy.tables.processor')">{{ selectedDetail.processor }}</el-descriptions-item>
-          <el-descriptions-item :label="t('tables.status')">{{ statusLabel(selectedDetail.status) }}</el-descriptions-item>
-          <el-descriptions-item :label="t('privacy.tables.email')">{{ selectedDetail.contactEmail }}</el-descriptions-item>
-          <el-descriptions-item :label="t('tables.userId')">{{ selectedDetail.userId }}</el-descriptions-item>
-          <el-descriptions-item :label="t('tables.deviceId')">{{ selectedDetail.deviceId }}</el-descriptions-item>
-          <el-descriptions-item :label="t('privacy.fields.source')">{{ selectedDetail.source }}</el-descriptions-item>
-          <el-descriptions-item :label="t('privacy.fields.note')">{{ selectedDetail.requesterNote || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('privacy.tables.operator')">{{ selectedDetail.operator || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('privacy.fields.operatorNote')">{{ selectedDetail.operatorNote || '-' }}</el-descriptions-item>
-        </el-descriptions>
+        <dl data-slot="description-list">
+          <div data-slot="description-item"><dt>{{ t('privacy.tables.requestId') }}</dt><dd>{{ selectedDetail.requestId }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('privacy.tables.type') }}</dt><dd>{{ selectedDetail.requestType }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('privacy.tables.processor') }}</dt><dd>{{ selectedDetail.processor }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('tables.status') }}</dt><dd>{{ statusLabel(selectedDetail.status) }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('privacy.tables.email') }}</dt><dd>{{ selectedDetail.contactEmail }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('tables.userId') }}</dt><dd>{{ selectedDetail.userId }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('tables.deviceId') }}</dt><dd>{{ selectedDetail.deviceId }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('privacy.fields.source') }}</dt><dd>{{ selectedDetail.source }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('privacy.fields.note') }}</dt><dd>{{ selectedDetail.requesterNote || '-' }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('privacy.tables.operator') }}</dt><dd>{{ selectedDetail.operator || '-' }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('privacy.fields.operatorNote') }}</dt><dd>{{ selectedDetail.operatorNote || '-' }}</dd></div>
+        </dl>
 
         <h3 class="detail-section-title">{{ t('privacy.fields.metadata') }}</h3>
         <pre class="json-block">{{ formatJsonBlock(selectedDetail.metadata) }}</pre>
@@ -173,13 +105,8 @@
         <pre class="json-block">{{ formatJsonBlock(selectedDetail.resultPayload) }}</pre>
 
         <h3 class="detail-section-title">{{ t('privacy.fields.activities') }}</h3>
-        <el-timeline v-if="activities.length">
-          <el-timeline-item
-            v-for="activity in activities"
-            :key="activity.activityId"
-            :timestamp="formatDateTime(activity.createdAt)"
-            placement="top"
-          >
+        <ol v-if="activities.length" data-slot="timeline">
+          <li v-for="activity in activities" :key="activity.activityId"><div class="text-xs text-muted-foreground">{{ formatDateTime(activity.createdAt) }}</div>
             <div class="activity-title">{{ activityLabel(activity.activityType) }}</div>
             <div v-if="activity.fromStatus || activity.toStatus" class="activity-meta">
               {{ activity.fromStatus || '-' }} → {{ activity.toStatus || '-' }}
@@ -187,126 +114,89 @@
             <div v-if="activity.actor" class="activity-meta">
               {{ t('privacy.tables.operator') }}: {{ activity.actor }}
             </div>
-          </el-timeline-item>
-        </el-timeline>
-        <el-empty v-else :description="t('privacy.fields.noActivities')" :image-size="64" />
+          </li>
+        </ol>
+        <Empty v-else><EmptyDescription>{{ t('privacy.fields.noActivities') }}</EmptyDescription></Empty>
       </template>
       </div>
-    </el-drawer>
+    </ModalPanel>
 
-    <el-dialog v-model="updateVisible" :title="updateDialogTitle" width="560px">
-      <el-form :model="updateForm" label-position="top">
-        <el-alert
-          v-if="updateMode === 'start'"
-          :title="t('privacy.workflow.startTitle')"
-          :description="t('privacy.workflow.startDescription')"
-          type="info"
-          show-icon
-          :closable="false"
-          class="execution-alert"
-        />
-        <el-form-item v-else :label="t('privacy.filters.status')">
-          <el-select v-model="updateForm.status" style="width: 100%">
-            <el-option v-for="status in allowedTargetStatuses" :key="status" :label="statusLabel(status)" :value="status" />
-          </el-select>
-        </el-form-item>
-        <el-form-item :label="t('privacy.tables.operator')">
-          <el-input v-model="updateForm.operator" maxlength="64" show-word-limit />
-        </el-form-item>
-        <el-form-item :label="t('privacy.fields.operatorNote')">
-          <el-input v-model="updateForm.operatorNote" type="textarea" :rows="3" maxlength="4000" show-word-limit />
-        </el-form-item>
-        <el-form-item v-if="updateMode !== 'start'" :label="t('privacy.fields.resultPayload')">
-          <el-input v-model="resultPayloadText" type="textarea" :rows="5" :placeholder="t('privacy.placeholders.resultPayload')" />
-        </el-form-item>
-        <el-form-item>
-          <el-switch v-model="updateForm.notifyUser" :active-text="t('privacy.actions.notifyUser')" />
-        </el-form-item>
-        <el-form-item v-if="updateForm.notifyUser" :label="t('privacy.fields.notificationMessage')">
-          <el-input v-model="updateForm.notificationMessage" type="textarea" :rows="3" maxlength="4000" show-word-limit />
-        </el-form-item>
-      </el-form>
+    <ModalPanel v-model:open="updateVisible" :title="updateDialogTitle" max-width="560px">
+      <form data-layout="stack" @submit.prevent>
+        <Alert v-if="updateMode === 'start'" class="execution-alert"><AlertTitle>{{ t('privacy.workflow.startTitle') }}</AlertTitle><AlertDescription>{{ t('privacy.workflow.startDescription') }}</AlertDescription></Alert>
+        <div v-else data-slot="field"><div class="field-label">{{ t('privacy.filters.status') }}</div><ChoicePicker :label="t('privacy.filters.status')" v-model="updateForm.status" style="width: 100%" :options="[...(allowedTargetStatuses).map(status => ({ value: status, label: statusLabel(status) }))]" /></div>
+        <div data-slot="field"><div class="field-label">{{ t('privacy.tables.operator') }}</div><Input :aria-label="t('privacy.tables.operator')" v-model="updateForm.operator" maxlength="64" show-word-limit /></div>
+        <div data-slot="field"><div class="field-label">{{ t('privacy.fields.operatorNote') }}</div><Textarea :aria-label="t('privacy.fields.operatorNote')" v-model="updateForm.operatorNote" :rows="3" maxlength="4000" show-word-limit /></div>
+        <div v-if="updateMode !== 'start'" data-slot="field"><div class="field-label">{{ t('privacy.fields.resultPayload') }}</div><Textarea :aria-label="t('privacy.fields.resultPayload')" v-model="resultPayloadText" :rows="5" :placeholder="t('privacy.placeholders.resultPayload')" /></div>
+        <div data-slot="field"><label class="inline-flex items-center gap-2 text-sm"><Switch v-model="updateForm.notifyUser" /><span>{{ t('privacy.actions.notifyUser') }}</span></label></div>
+        <div v-if="updateForm.notifyUser" data-slot="field"><div class="field-label">{{ t('privacy.fields.notificationMessage') }}</div><Textarea :aria-label="t('privacy.fields.notificationMessage')" v-model="updateForm.notificationMessage" :rows="3" maxlength="4000" show-word-limit /></div>
+      </form>
       <template #footer>
-        <el-button @click="updateVisible = false">{{ t('buttons.cancel') }}</el-button>
-        <el-button type="primary" :loading="updating" @click="submitUpdate">
+        <Button @click="updateVisible = false" type="button" variant="outline" size="default">{{ t('buttons.cancel') }}</Button>
+        <Button @click="submitUpdate" :aria-busy="updating" :disabled="Boolean(updating)" type="button" variant="default" size="default">
           {{ updateMode === 'start' ? t('privacy.actions.startProcessing') : t('buttons.save') }}
-        </el-button>
+        </Button>
       </template>
-    </el-dialog>
+    </ModalPanel>
 
-    <el-dialog v-model="executionVisible" :title="executionDialogTitle" width="600px" destroy-on-close>
+    <ModalPanel v-model:open="executionVisible" :title="executionDialogTitle" max-width="600px">
       <template v-if="selectedRequest">
-        <el-alert
-          :title="executionAlertTitle"
-          :description="executionAlertDescription"
-          :type="selectedRequest.requestType === 'DELETE' ? 'warning' : 'info'"
-          show-icon
-          :closable="false"
-          class="execution-alert"
-        />
-        <el-descriptions :column="1" border class="execution-subject">
-          <el-descriptions-item :label="t('privacy.tables.requestId')">
+        <Alert :variant="selectedRequest.requestType === 'DELETE' ? 'destructive' : 'default'" class="execution-alert"><AlertTitle>{{ executionAlertTitle }}</AlertTitle><AlertDescription>{{ executionAlertDescription }}</AlertDescription></Alert>
+        <dl class="execution-subject" data-slot="description-list">
+          <div data-slot="description-item"><dt>{{ t('privacy.tables.requestId') }}</dt><dd>
             {{ selectedRequest.requestId }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('tables.userId')">{{ selectedRequest.userId }}</el-descriptions-item>
-          <el-descriptions-item :label="t('tables.deviceId')">{{ selectedRequest.deviceId }}</el-descriptions-item>
-        </el-descriptions>
-        <el-form :model="executionForm" label-position="top">
-          <el-form-item :label="t('privacy.tables.operator')" required>
-            <el-input v-model="executionForm.operator" maxlength="64" show-word-limit />
-          </el-form-item>
-          <el-form-item
-            v-if="selectedRequest.requestType === 'DELETE'"
-            :label="t('privacy.execution.confirmationLabel')"
-            required
-          >
-            <el-input
-              v-model="executionForm.confirmation"
-              :placeholder="selectedRequest.requestId"
-              autocomplete="off"
-            />
-          </el-form-item>
-        </el-form>
+          </dd></div>
+          <div data-slot="description-item"><dt>{{ t('tables.userId') }}</dt><dd>{{ selectedRequest.userId }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('tables.deviceId') }}</dt><dd>{{ selectedRequest.deviceId }}</dd></div>
+        </dl>
+        <form data-layout="stack" @submit.prevent>
+          <div data-slot="field"><div class="field-label">{{ t('privacy.tables.operator') }}</div><Input :aria-label="t('privacy.tables.operator')" v-model="executionForm.operator" maxlength="64" show-word-limit /></div>
+          <div v-if="selectedRequest.requestType === 'DELETE'" data-slot="field"><div class="field-label">{{ t('privacy.execution.confirmationLabel') }}</div><Input :aria-label="t('privacy.execution.confirmationLabel')" v-model="executionForm.confirmation" :placeholder="selectedRequest.requestId" autocomplete="off" /></div>
+        </form>
       </template>
       <template #footer>
-        <el-button @click="executionVisible = false">{{ t('buttons.cancel') }}</el-button>
-        <el-button
-          :type="selectedRequest?.requestType === 'DELETE' ? 'danger' : 'primary'"
-          :loading="executing"
-          @click="submitExecution"
-        >
+        <Button @click="executionVisible = false" type="button" variant="outline" size="default">{{ t('buttons.cancel') }}</Button>
+        <Button @click="submitExecution" :aria-busy="executing" :disabled="Boolean(executing)" type="button" :variant="selectedRequest?.requestType === 'DELETE' ? 'destructive' : 'default'" size="default">
           {{ selectedRequest?.requestType === 'DELETE'
             ? t('privacy.actions.confirmAnonymize')
             : t('privacy.actions.confirmExport') }}
-        </el-button>
+        </Button>
       </template>
-    </el-dialog>
+    </ModalPanel>
 
-    <el-dialog v-model="notifyVisible" :title="t('privacy.notifyTitle')" width="520px">
-      <el-form :model="notifyForm" label-position="top">
-        <el-form-item :label="t('privacy.fields.subject')">
-          <el-input v-model="notifyForm.subject" maxlength="120" show-word-limit />
-        </el-form-item>
-        <el-form-item :label="t('privacy.fields.message')">
-          <el-input v-model="notifyForm.message" type="textarea" :rows="5" maxlength="4000" show-word-limit />
-        </el-form-item>
-        <el-form-item :label="t('privacy.tables.operator')">
-          <el-input v-model="notifyForm.operator" maxlength="64" show-word-limit />
-        </el-form-item>
-      </el-form>
+    <ModalPanel v-model:open="notifyVisible" :title="t('privacy.notifyTitle')" max-width="520px">
+      <form data-layout="stack" @submit.prevent>
+        <div data-slot="field"><div class="field-label">{{ t('privacy.fields.subject') }}</div><Input :aria-label="t('privacy.fields.subject')" v-model="notifyForm.subject" maxlength="120" show-word-limit /></div>
+        <div data-slot="field"><div class="field-label">{{ t('privacy.fields.message') }}</div><Textarea :aria-label="t('privacy.fields.message')" v-model="notifyForm.message" :rows="5" maxlength="4000" show-word-limit /></div>
+        <div data-slot="field"><div class="field-label">{{ t('privacy.tables.operator') }}</div><Input :aria-label="t('privacy.tables.operator')" v-model="notifyForm.operator" maxlength="64" show-word-limit /></div>
+      </form>
       <template #footer>
-        <el-button @click="notifyVisible = false">{{ t('buttons.cancel') }}</el-button>
-        <el-button type="primary" :loading="notifying" @click="submitNotify">{{ t('privacy.actions.send') }}</el-button>
+        <Button @click="notifyVisible = false" type="button" variant="outline" size="default">{{ t('buttons.cancel') }}</Button>
+        <Button @click="submitNotify" :aria-busy="notifying" :disabled="Boolean(notifying)" type="button" variant="default" size="default">{{ t('privacy.actions.send') }}</Button>
       </template>
-    </el-dialog>
+    </ModalPanel>
   </div>
 </template>
 
 <script setup lang="ts">
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import DateRangeField from '@/components/DateRangeField.vue'
+import ChoicePicker from '@/components/ChoicePicker.vue'
+import TablePagination from '@/components/TablePagination.vue'
+import { Switch } from '@/components/ui/switch'
+import ModalPanel from '@/components/ModalPanel.vue'
+import { AlertTitle, AlertDescription, Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import { EmptyDescription, Empty } from '@/components/ui/empty'
+import { Textarea } from '@/components/ui/textarea'
+import DataTable from '@/components/DataTable.vue'
+import { TableCell, TableHead } from '@/components/ui/table'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { toast } from 'vue-sonner'
 import PageHeader from '@/components/PageHeader.vue'
 import { useI18n } from '@/i18n'
 import { useProjectContextStore } from '@/stores/projectContext'
@@ -364,6 +254,7 @@ const requests = reactive<PrivacyRequestsResponse>({
   items: [],
 })
 
+const dateRangeValid = ref(true)
 const filters = reactive({
   projectId: '',
   dateRange: null as string[] | null,
@@ -480,7 +371,7 @@ const handleProjectChange = async () => {
 
 const loadRequests = async () => {
   if (!filters.projectId) {
-    ElMessage.warning(t('errors.selectProject'))
+    toast.warning(t('errors.selectProject'))
     return
   }
 
@@ -505,7 +396,7 @@ const loadRequests = async () => {
     Object.assign(requests, res.data.data)
   } catch (error) {
     if (generation === requestGeneration && filters.projectId === projectId) {
-      ElMessage.error(getErrorMessage(error, t('privacy.errors.loadFailed')))
+      toast.error(getErrorMessage(error, t('privacy.errors.loadFailed')))
     }
   } finally {
     if (generation === requestGeneration && filters.projectId === projectId) loading.value = false
@@ -536,7 +427,7 @@ const openDetail = async (row: PrivacyRequestItem) => {
     activities.value = activityResponse.data.data
   } catch (error) {
     if (selectedProjectId.value === projectId) {
-      ElMessage.error(getErrorMessage(error, t('privacy.errors.detailFailed')))
+      toast.error(getErrorMessage(error, t('privacy.errors.detailFailed')))
     }
   } finally {
     if (selectedProjectId.value === projectId) detailLoading.value = false
@@ -606,12 +497,12 @@ const submitExecution = async () => {
   const projectId = selectedProjectId.value
   const workOrder = selectedRequest.value
   if (!projectId || !executionForm.operator.trim()) {
-    ElMessage.warning(t('privacy.errors.operatorRequired'))
+    toast.warning(t('privacy.errors.operatorRequired'))
     return
   }
   if (workOrder.requestType === 'DELETE'
     && executionForm.confirmation.trim() !== workOrder.requestId) {
-    ElMessage.warning(t('privacy.errors.confirmationMismatch'))
+    toast.warning(t('privacy.errors.confirmationMismatch'))
     return
   }
 
@@ -628,14 +519,14 @@ const submitExecution = async () => {
     const result = response.data.data
     if (result.exportData && result.downloadFileName) {
       downloadExport(result.exportData, result.downloadFileName)
-      ElMessage.success(t('privacy.messages.exported'))
+      toast.success(t('privacy.messages.exported'))
     } else {
-      ElMessage.success(t('privacy.messages.anonymized'))
+      toast.success(t('privacy.messages.anonymized'))
     }
     executionVisible.value = false
     await loadRequests()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, t('privacy.errors.executionFailed')))
+    toast.error(getErrorMessage(error, t('privacy.errors.executionFailed')))
   } finally {
     executing.value = false
   }
@@ -647,7 +538,7 @@ const parseResultPayload = () => {
   try {
     return JSON.parse(text) as Record<string, unknown>
   } catch {
-    ElMessage.error(t('privacy.errors.invalidJson'))
+    toast.error(t('privacy.errors.invalidJson'))
     throw new Error('invalid result payload json')
   }
 }
@@ -658,7 +549,7 @@ const submitUpdate = async () => {
   const requestId = selectedRequest.value.requestId
   if (!projectId) return
   if (updateMode.value === 'start' && !updateForm.operator.trim()) {
-    ElMessage.warning(t('privacy.errors.operatorRequired'))
+    toast.warning(t('privacy.errors.operatorRequired'))
     return
   }
   updating.value = true
@@ -674,12 +565,12 @@ const submitUpdate = async () => {
       notificationMessage: updateForm.notificationMessage,
     }))
     if (selectedProjectId.value !== projectId || filters.projectId !== projectId) return
-    ElMessage.success(t('privacy.messages.updated'))
+    toast.success(t('privacy.messages.updated'))
     updateVisible.value = false
     loadRequests()
   } catch (error) {
     if ((error as Error).message !== 'invalid result payload json') {
-      ElMessage.error(getErrorMessage(error, t('privacy.errors.updateFailed')))
+      toast.error(getErrorMessage(error, t('privacy.errors.updateFailed')))
     }
   } finally {
     updating.value = false
@@ -692,7 +583,7 @@ const submitNotify = async () => {
   const requestId = selectedRequest.value.requestId
   if (!projectId) return
   if (!notifyForm.subject.trim() || !notifyForm.message.trim()) {
-    ElMessage.warning(t('privacy.errors.notifyRequired'))
+    toast.warning(t('privacy.errors.notifyRequired'))
     return
   }
 
@@ -704,13 +595,13 @@ const submitNotify = async () => {
       operator: notifyForm.operator,
     }))
     if (selectedProjectId.value !== projectId || filters.projectId !== projectId) return
-    ElMessage.success(t('privacy.messages.notificationQueued', {
+    toast.success(t('privacy.messages.notificationQueued', {
       notificationId: response.data.data.notificationId,
     }))
     notifyVisible.value = false
     loadRequests()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, t('privacy.errors.notifyFailed')))
+    toast.error(getErrorMessage(error, t('privacy.errors.notifyFailed')))
   } finally {
     notifying.value = false
   }
@@ -779,7 +670,7 @@ onMounted(async () => {
     filters.projectId = routeProjectId.value || contextProjectId.value
     if (filters.projectId) loadRequests()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
+    toast.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
   }
 })
 </script>
@@ -788,11 +679,11 @@ onMounted(async () => {
 .admin-container {
   max-width: 1400px;
   margin: 0 auto;
-  color: #1d1d1f;
+  color: var(--foreground);
 }
 
 .content-card {
-  background: white;
+  background: var(--card);
   border-radius: 24px;
   padding: 24px;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.04);
@@ -808,15 +699,15 @@ onMounted(async () => {
   gap: 12px;
   flex-wrap: wrap;
 }
-.filter-form :deep(.el-form-item) { margin: 0; }
-.filter-form :deep(.el-form-item__label) { height: auto; padding-bottom: 6px; line-height: 1.2; }
+.filter-form :deep([data-slot=field]) { margin: 0; }
+.filter-form :deep(.field-label) { height: auto; padding-bottom: 6px; line-height: 1.2; }
 
 .request-table {
   width: 100%;
 }
 
 .next-step {
-  color: #6e6e73;
+  color: var(--muted-foreground);
   font-size: 13px;
 }
 
@@ -827,7 +718,7 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-.row-actions :deep(.el-button + .el-button) {
+.row-actions :deep([data-slot=button] + [data-slot=button]) {
   margin-left: 0;
 }
 
@@ -844,15 +735,15 @@ onMounted(async () => {
 .detail-section-title {
   margin: 24px 0 10px;
   font-size: 14px;
-  color: #1d1d1f;
+  color: var(--foreground);
 }
 
 .json-block {
   margin: 0;
   padding: 12px;
-  background: #f5f5f7;
+  background: var(--muted);
   border-radius: 8px;
-  color: #1d1d1f;
+  color: var(--foreground);
   font-size: 12px;
   line-height: 1.5;
   overflow: auto;
@@ -868,7 +759,7 @@ onMounted(async () => {
 
 @media (max-width: 760px) {
   .filter-form,
-  .filter-form :deep(.el-form-item),
-  .filter-form :deep(.el-form-item__content) { width: 100%; }
+  .filter-form :deep([data-slot=field]),
+  .filter-form :deep([data-slot=field]) { width: 100%; }
 }
 </style>

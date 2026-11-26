@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { ElButton, ElCollapse, ElCollapseItem, ElIcon, ElPopover } from 'element-plus'
 import EventPropertiesPreview from './EventPropertiesPreview.vue'
 import { setLocale } from '@/i18n'
 
@@ -24,9 +23,6 @@ describe('EventPropertiesPreview', () => {
           createdAt: '', updatedAt: '',
         }],
       },
-      global: {
-        components: { ElPopover, ElIcon, ElButton, ElCollapse, ElCollapseItem },
-      },
     })
 
     const reference = wrapper.get('.event-properties-reference')
@@ -48,7 +44,6 @@ describe('EventPropertiesPreview', () => {
   it('does not repeat a raw key when no business label is configured', () => {
     const wrapper = mount(EventPropertiesPreview, {
       props: { value: { platform: 'iOS' }, inline: true },
-      global: { components: { ElCollapse, ElCollapseItem } },
     })
 
     expect(wrapper.get('.property-row').text()).toBe('platformiOS')
@@ -58,22 +53,16 @@ describe('EventPropertiesPreview', () => {
   it('shows a quiet empty state without creating a popover', () => {
     const wrapper = mount(EventPropertiesPreview, {
       props: { value: null },
-      global: {
-        components: { ElPopover, ElIcon },
-      },
     })
 
     expect(wrapper.text()).toBe('—')
-    expect(wrapper.findComponent(ElPopover).exists()).toBe(false)
+    expect(wrapper.find('[data-slot=popover-trigger]').exists()).toBe(false)
   })
 
   it('also exposes the semantic detail from keyboard activation', async () => {
     const wrapper = mount(EventPropertiesPreview, {
       attachTo: document.body,
       props: { value: { input: 'keyboard' } },
-      global: {
-        components: { ElPopover, ElIcon, ElButton, ElCollapse, ElCollapseItem },
-      },
     })
 
     await wrapper.get('.event-properties-reference').trigger('click')

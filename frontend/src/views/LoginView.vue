@@ -4,6 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { validateAdminToken } from '@/api/auth'
 import { useI18n } from '@/i18n'
 import LanguageToggle from '@/components/LanguageToggle.vue'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 
 const token = ref('')
 const router = useRouter()
@@ -13,6 +17,7 @@ const loading = ref(false)
 const { t } = useI18n()
 
 const handleLogin = async () => {
+  if (loading.value) return
   const adminToken = token.value.trim()
   if (!adminToken) {
     error.value = t('login.emptyToken')
@@ -40,118 +45,33 @@ const handleLogin = async () => {
 </script>
 
 <template>
-  <div class="login-container">
-    <div class="login-box">
-      <div class="login-lang">
-        <LanguageToggle />
-      </div>
-      <h1>{{ t('login.title') }}</h1>
-      <p class="subtitle">{{ t('login.subtitle') }}</p>
-      
-      <div class="form-group">
-        <input 
-          v-model="token" 
-          type="password" 
-          :placeholder="t('login.tokenPlaceholder')"
-          @keyup.enter="handleLogin"
-          class="token-input"
-        />
-        <p v-if="error" class="error-msg">{{ error }}</p>
-      </div>
-      
-      <button @click="handleLogin" class="login-btn" :disabled="loading">
-        {{ loading ? t('login.loggingIn') : t('login.login') }}
-      </button>
+  <main class="grid min-h-dvh place-items-center bg-muted p-4 sm:p-8">
+    <div class="grid w-full max-w-sm gap-4">
+      <div class="flex justify-end"><LanguageToggle /></div>
+      <Card>
+        <CardHeader>
+          <CardTitle><h1>{{ t('login.title') }}</h1></CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form class="grid gap-4" @submit.prevent="handleLogin">
+            <div class="grid gap-2">
+              <Label for="admin-token">{{ t('login.tokenPlaceholder') }}</Label>
+              <Input
+                id="admin-token"
+                v-model="token"
+                type="password"
+                :aria-invalid="!!error"
+                :aria-describedby="error ? 'login-error' : undefined"
+                :disabled="loading"
+              />
+              <p v-if="error" id="login-error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+            </div>
+            <Button type="submit" :disabled="loading">
+              {{ loading ? t('login.loggingIn') : t('login.login') }}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
     </div>
-  </div>
+  </main>
 </template>
-
-<style scoped>
-.login-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 100vh;
-  background-color: #f5f5f7;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-}
-
-.login-box {
-  background: white;
-  padding: 3rem;
-  border-radius: 20px;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.05);
-  width: 100%;
-  max-width: 400px;
-  text-align: center;
-  position: relative;
-}
-
-.login-lang {
-  position: absolute;
-  right: 16px;
-  top: 16px;
-}
-
-h1 {
-  font-size: 24px;
-  font-weight: 600;
-  color: #1d1d1f;
-  margin-bottom: 8px;
-}
-
-.subtitle {
-  color: #86868b;
-  font-size: 14px;
-  margin-bottom: 32px;
-}
-
-.form-group {
-  margin-bottom: 24px;
-  text-align: left;
-}
-
-.token-input {
-  width: 100%;
-  padding: 12px 16px;
-  border: 1px solid #d2d2d7;
-  border-radius: 12px;
-  font-size: 16px;
-  transition: all 0.2s;
-  background-color: #fff;
-}
-
-.token-input:focus {
-  outline: none;
-  border-color: #0071e3;
-  box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.1);
-}
-
-.error-msg {
-  color: #ff3b30;
-  font-size: 12px;
-  margin-top: 8px;
-  margin-left: 4px;
-}
-
-.login-btn {
-  width: 100%;
-  padding: 12px;
-  background-color: #0071e3;
-  color: white;
-  border: none;
-  border-radius: 12px;
-  font-size: 16px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.login-btn:hover {
-  background-color: #0077ed;
-}
-
-.login-btn:active {
-  transform: scale(0.98);
-}
-</style>

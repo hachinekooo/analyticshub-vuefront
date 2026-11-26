@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { ElButton, ElIcon, ElPopover } from 'element-plus'
 import EventLegendPopover from './EventLegendPopover.vue'
 import SemanticEventLabel from './SemanticEventLabel.vue'
 import { setLocale } from '@/i18n'
@@ -19,13 +18,6 @@ describe('EventLegendPopover', () => {
           { eventKey: 'content_saved', displayName: { 'zh-CN': '内容已保存' }, description: '完成内容保存。' },
           { eventKey: 'paywall_opened', displayName: { 'zh-CN': '付费墙打开' }, description: '用户看到付费方案。' },
         ],
-      },
-      global: {
-        components: {
-          ElPopover,
-          ElButton,
-          ElIcon,
-        },
       },
     })
 

@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import ChoicePicker from '@/components/ChoicePicker.vue'
+import MetricHelpIcon from '@/components/metrics/MetricHelpIcon.vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { toast } from 'vue-sonner'
 import { useI18n } from '@/i18n'
 import { getApiErrorMessage } from '@/utils/apiError'
 import { getAnalyticsPropertyDefinitions, type AnalyticsPropertyDefinition } from '@/api/semantic'
@@ -9,6 +13,7 @@ import type { AnalyticsPropertyFilter, AnalyticsPropertyFilterOperator } from '@
 const props = defineProps<{
   projectId: string
   modelValue: AnalyticsPropertyFilter[]
+  versionDistribution?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: AnalyticsPropertyFilter[]] }>()
 const { t, locale } = useI18n()
@@ -37,7 +42,7 @@ const loadDefinitions = async () => {
     definitions.value = response.data.data.items.filter(item => item.active && item.filterable && !item.sensitive)
   } catch (error) {
     if (generation !== loadGeneration || projectId !== props.projectId) return
-    ElMessage.error(getApiErrorMessage(error, t('analyticsFilters.loadFailed')))
+    toast.error(getApiErrorMessage(error, t('analyticsFilters.loadFailed')))
   } finally {
     if (generation === loadGeneration) loading.value = false
   }
@@ -82,7 +87,7 @@ const commitSilently = () => {
 const commit = () => {
   const result = buildFilters()
   if (!result.filters) {
-    ElMessage.warning(t(result.errorKey!))
+    toast.warning(t(result.errorKey!))
     return false
   }
   emit('update:modelValue', result.filters)
@@ -119,59 +124,36 @@ watch(() => props.modelValue, syncFromModel, { deep: true, immediate: true })
 </script>
 
 <template>
-  <div class="analytics-property-filters" v-loading="loading">
+  <div class="analytics-property-filters" :aria-busy="Boolean(loading)">
     <div class="filter-heading">
       <div>
-        <strong>{{ t('analyticsFilters.title') }}</strong>
-        <span>{{ t('analyticsFilters.help') }}</span>
+        <strong>{{ t(versionDistribution ? 'filters.versionFilters' : 'analyticsFilters.title') }}</strong>
+        <MetricHelpIcon v-if="!versionDistribution" :content="t('analyticsFilters.help')" />
       </div>
-      <el-button size="small" plain :disabled="rows.length >= MAX_PROPERTY_FILTERS || definitions.length === 0" @click="add">
+      <Button @click="add" :disabled="Boolean(rows.length >= MAX_PROPERTY_FILTERS || definitions.length === 0)" type="button" variant="outline" size="sm">
         {{ t('analyticsFilters.add') }}
-      </el-button>
+      </Button>
     </div>
+    <p v-if="versionDistribution" class="mt-2 text-sm text-muted-foreground">{{ t('filters.versionFiltersHelp') }}</p>
     <div v-if="rows.length" class="filter-rows">
       <div v-for="(row, index) in rows" :key="index" class="filter-row">
-        <el-select v-model="row.propertyKey" filterable :placeholder="t('analyticsFilters.property')" @change="commitSilently">
-          <el-option v-for="item in definitions" :key="item.propertyKey" :value="item.propertyKey" :label="`${localizedName(item)} · ${item.propertyKey}`" :disabled="rows.some((candidate, candidateIndex) => candidateIndex !== index && candidate.propertyKey === item.propertyKey)" />
-        </el-select>
-        <el-select v-model="row.operator" class="operator" @change="changeOperator(row)">
-          <el-option label="=" value="EQ" /><el-option label="IN" value="IN" /><el-option :label="t('analyticsFilters.exists')" value="EXISTS" />
-        </el-select>
-        <el-input
-          v-if="row.operator === 'EQ'"
-          :model-value="row.values[0] || ''"
-          :placeholder="t('analyticsFilters.value')"
-          @update:model-value="updateEqValue(row, $event)"
-          @change="commitSilently"
-        />
-        <el-select
-          v-else-if="row.operator === 'IN'"
-          v-model="row.values"
-          class="values"
-          multiple
-          filterable
-          allow-create
-          default-first-option
-          :reserve-keyword="false"
-          :placeholder="t('analyticsFilters.values')"
-          @change="commitSilently"
-        />
+        <ChoicePicker v-model="row.propertyKey" :placeholder="t('analyticsFilters.property')" @update:model-value="commitSilently" :options="[...(definitions).map(item => ({ value: item.propertyKey, label: `${localizedName(item)} · ${item.propertyKey}`, disabled: rows.some((candidate, candidateIndex) => candidateIndex !== index && candidate.propertyKey === item.propertyKey) }))]" />
+        <ChoicePicker v-model="row.operator" class="operator" @update:model-value="changeOperator(row)" :options="[{ value: 'EQ', label: '=' }, { value: 'IN', label: 'IN' }, { value: 'EXISTS', label: t('analyticsFilters.exists') }]" />
+        <Input v-if="row.operator === 'EQ'" :model-value="row.values[0] || ''" :placeholder="t('analyticsFilters.value')" @update:model-value="updateEqValue(row, $event)" @change="commitSilently" />
+        <ChoicePicker v-else-if="row.operator === 'IN'" v-model="row.values" class="values" multiple allow-create :placeholder="t('analyticsFilters.values')" @update:model-value="commitSilently" :options="[]" />
         <div v-else class="exists-placeholder">{{ t('analyticsFilters.existsHelp') }}</div>
-        <el-button link type="danger" @click="remove(index)">{{ t('buttons.delete') }}</el-button>
+        <Button @click="remove(index)" type="button" variant="ghost" size="default">{{ t('analyticsFilters.remove') }}</Button>
       </div>
     </div>
-    <span v-else class="empty-hint">{{ t('analyticsFilters.empty') }}</span>
   </div>
 </template>
 
 <style scoped>
-.analytics-property-filters { margin: -4px 0 18px; padding: 14px 16px; background: #fff; border: 1px solid #e5e5e7; border-radius: 12px; }
 .filter-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.filter-heading div { display: flex; align-items: baseline; gap: 10px; }
-.filter-heading span, .empty-hint { color: #6e6e73; font-size: 12px; }
+.filter-heading div { display: flex; align-items: center; gap: 8px; }
 .filter-rows { display: grid; gap: 8px; margin-top: 12px; }
-.filter-row { display: grid; grid-template-columns: minmax(220px, 1.2fr) 100px minmax(180px, 1fr) auto; align-items: center; gap: 8px; }
-.exists-placeholder { color: #6e6e73; font-size: 12px; }
+.filter-row { display: grid; grid-template-columns: minmax(0, 1.2fr) 100px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.exists-placeholder { color: var(--muted-foreground); font-size: 12px; }
 .values { width: 100%; }
-@media (max-width: 760px) { .filter-row { grid-template-columns: 1fr; } .filter-heading div { flex-direction: column; gap: 2px; } }
+@media (max-width: 760px) { .filter-row { grid-template-columns: 1fr; } }
 </style>

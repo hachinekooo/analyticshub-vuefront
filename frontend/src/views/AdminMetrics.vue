@@ -1,54 +1,113 @@
 <template>
   <div class="admin-container">
-    <PageHeader :title="t('metrics.title')" />
-
-    <MetricsControlBar
-      :space="activeSpace"
+    <DashboardNavigation
       :spaces="dashboardSpaces"
-      :date-range="filters.dateRange"
-      :granularity="filters.granularity"
-      :user-id="filters.userId"
-      :resolved-actor-id="filters.resolvedActorId"
-      :device-id="filters.deviceId"
-      :refreshing="refreshing"
-      :editing="isLayoutEditable"
-      @update:space="activeSpace = $event"
-      @update:date-range="filters.dateRange = $event"
-      @update:granularity="filters.granularity = $event"
-      @update:user-id="filters.userId = $event"
-      @update:resolved-actor-id="filters.resolvedActorId = $event"
-      @update:device-id="filters.deviceId = $event"
-      @update:mode="selectViewMode"
-      @apply="applyFilters"
-      @customize="startLayoutEditing"
-    />
-
-    <div
-      v-if="!isDetailWorkspace && trustedScopeAlert.type === 'success'"
-      class="trusted-scope-summary"
-      role="status"
+      :active-key="activeSpace"
+      :disabled="isLayoutEditable || dashboardSaving"
+      @select="activeSpace = $event"
     >
-      <span class="trusted-scope-indicator" aria-hidden="true" />
-      <span>{{ t('analyticsFilters.trustedScopeCompact') }}</span>
-      <MetricHelpIcon :content="trustedScopeAlert.description" />
-    </div>
+      <template #compact-help>
+        <MetricHelpIcon v-if="reportHelp" :content="reportHelp" />
+      </template>
+    </DashboardNavigation>
+    <div class="dashboard-report">
+      <PageHeader :title="activeReportTitle" class="metrics-page-header">
+        <template #help>
+          <MetricHelpIcon v-if="reportHelp" :content="reportHelp" />
+        </template>
+        <template #actions>
+          <DashboardDateControl
+            :key="filters.projectId + ':' + activeSpace"
+            :range="dateRangeInitialized ? appliedFilters.dateRange : null"
+            :loading="!dateRangeInitialized && !layoutLoadFailed"
+            :disabled="!layoutVisible || refreshing || isLayoutEditable"
+            @select="applyDashboardDate"
+          />
+          <DropdownMenu v-if="dashboardLayout.length > 0 && !isLayoutEditable">
+            <DropdownMenuTrigger as-child>
+              <Button type="button" variant="ghost" size="icon" :disabled="!layoutVisible || dashboardSaving" :aria-label="t('metrics.reportActions')">
+                <EllipsisIcon aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem @select="startLayoutEditing">{{ t('metrics.customization.open') }}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </template>
+      </PageHeader>
 
-    <el-alert
-      v-else-if="!isDetailWorkspace"
-      class="trusted-analysis-scope"
-      :type="trustedScopeAlert.type"
-      :closable="false"
-      :title="trustedScopeAlert.title"
-      :description="trustedScopeAlert.description"
-      show-icon
-    />
+      <div v-if="layoutVisible && !isLayoutEditable && missingTrustedEventSchema !== null" class="report-context">
+        {{ t('analyticsFilters.noTrustedEvents', { version: missingTrustedEventSchema }) }}
+      </div>
 
-    <AnalyticsPropertyFilters
-      v-if="!isDetailWorkspace"
-      ref="analyticsPropertyFiltersRef"
-      v-model="filters.propertyFilters"
-      :project-id="filters.projectId"
-    />
+      <div v-if="layoutVisible && isProjectOverview && !isLayoutEditable" class="report-version flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+        <span class="font-medium">{{ t('metrics.appVersions.adoption') }}</span>
+        <span v-if="versionAdoption" class="tabular-nums">
+          {{ t('metrics.appVersions.adoptionValue', {
+            version: versionAdoption.appVersion,
+            share: formatPercent(versionAdoption.share),
+            devices: formatNumber(versionAdoption.activeDevices),
+            total: formatNumber(versionAdoption.totalDevices),
+          }) }}
+        </span>
+        <span v-else class="text-muted-foreground">
+          {{ t(appVersionsLoading ? 'status.loading' : appVersionsFailed ? 'metrics.appVersions.unavailable' : 'metrics.appVersions.noKnownVersion') }}
+        </span>
+        <Popover v-if="appVersions?.items.length">
+          <PopoverTrigger as-child>
+            <Button variant="link" size="sm" class="h-auto px-0">{{ t('metrics.appVersions.openDetails') }}</Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" class="max-h-[70vh] w-[min(34rem,calc(100vw-2rem))] overflow-y-auto">
+            <AppVersionDistribution :distribution="appVersions" />
+          </PopoverContent>
+        </Popover>
+      </div>
+
+      <nav v-if="layoutVisible && !isLayoutEditable && reportSections.length > 1" class="report-sections" :aria-label="t('metrics.reportSections')">
+        <Button v-for="section in reportSections" :key="section.id" type="button" variant="outline" size="sm" @click="moveToReportSection(section.id)">
+          {{ section.label }}
+        </Button>
+      </nav>
+
+      <div v-if="layoutVisible && hasScopedFilters" class="report-filters">
+        <DashboardScopedFilters
+          :open="scopedFiltersOpen"
+          :detail="isDetailWorkspace"
+          :show-report-ids="hasUserIdFilter"
+          :show-related-id="hasEventRecords"
+          :show-device-id="hasDeviceIdFilter"
+          :granularity="filters.granularity"
+          :show-granularity="hasTrendCharts"
+          :user-id="filters.userId"
+          :resolved-actor-id="filters.resolvedActorId"
+          :device-id="filters.deviceId"
+          :disabled="!layoutVisible || refreshing || isLayoutEditable"
+          @update:open="setScopedFiltersOpen"
+          @update:granularity="filters.granularity = $event"
+          @update:user-id="filters.userId = $event"
+          @update:resolved-actor-id="filters.resolvedActorId = $event"
+          @update:device-id="filters.deviceId = $event"
+          @apply="applyFilters(isDetailWorkspace ? 'records' : 'charts')"
+        >
+          <AnalyticsPropertyFilters
+            v-if="hasEventFilterCharts"
+            ref="analyticsPropertyFiltersRef"
+            v-model="filters.propertyFilters"
+            :project-id="filters.projectId"
+          />
+          <div v-if="hasEventRecords && !configForWidget('core.events').eventType" class="grid gap-1">
+            <span class="text-sm">{{ t('tables.eventType') }}</span>
+            <ChoicePicker v-model="filters.eventType" :label="t('tables.eventType')"
+              :placeholder="t('filters.allEventTypes')" :options="eventFilterOptions" clearable />
+          </div>
+        </DashboardScopedFilters>
+        <ul v-if="appliedScopeLabels.length" class="applied-scope" :aria-label="t('filters.appliedConditions')">
+          <li v-for="(label, index) in appliedScopeLabels" :key="index">{{ label }}</li>
+        </ul>
+        <Alert v-if="hasEventFilterCharts && trustedScopeAlert.type === 'warning'" class="scoped-filter-warning">
+          <AlertTitle>{{ trustedScopeAlert.title }}</AlertTitle><AlertDescription>{{ trustedScopeAlert.description }}</AlertDescription>
+        </Alert>
+      </div>
 
     <DashboardEditorPanel
       :visible="isLayoutEditable"
@@ -60,79 +119,71 @@
       @complete="completeLayoutEditing"
     />
 
-      <div class="workspace-area" :class="{ 'is-editing': isLayoutEditable }">
+      <p v-if="refreshing" class="report-refresh-note" role="status">{{ t('metrics.refreshingReport') }}</p>
+      <div class="workspace-area" :class="{ 'is-editing': isLayoutEditable }" :inert="dashboardSaving">
+        <Alert v-if="layoutLoadFailed" variant="destructive">
+          <AlertTitle>{{ t('metrics.dashboardLoadFailed') }}</AlertTitle>
+          <AlertDescription><Button type="button" variant="outline" size="sm" @click="activateWorkspace(false)">{{ t('metrics.retryDashboard') }}</Button></AlertDescription>
+        </Alert>
         <div
           v-if="layoutVisible && dashboardLayout.length === 0"
           class="empty-dashboard"
         >
-          <el-empty :description="t('metrics.emptyWorkspace')">
-            <el-button type="primary" plain @click="startLayoutEditing">
+          <Empty><EmptyDescription>{{ t('metrics.emptyWorkspace') }}</EmptyDescription>
+            <Button v-if="!isLayoutEditable" @click="startLayoutEditing" type="button" variant="outline" size="default">
               {{ t('metrics.emptyWorkspaceAction') }}
-            </el-button>
-          </el-empty>
+            </Button>
+          </Empty>
         </div>
-        <grid-layout
+        <component
+          :is="isLayoutEditable ? GridLayout : 'div'"
           v-else-if="layoutVisible"
-          v-model:layout="dashboardLayout"
-          :col-num="DASHBOARD_GRID.columns"
-          :row-height="DASHBOARD_GRID.rowHeight"
-          :margin="dashboardGridSpacing"
-          :container-padding="dashboardGridSpacing"
-          :is-draggable="isLayoutEditable"
-          :is-resizable="isLayoutEditable"
-          :vertical-compact="true"
-          :use-css-transforms="true"
-          :style="dashboardGridStyle"
+          v-bind="isLayoutEditable ? editableCanvasProps : {}"
+          @update:layout="replaceEditedLayout"
           @layout-updated="handleLayoutUpdated"
           class="dashboard-grid"
+          :class="{
+            'dashboard-grid-reading': !isLayoutEditable,
+            'dashboard-grid-custom': !isLayoutEditable && usesSavedCoordinates,
+          }"
+          :style="isLayoutEditable ? dashboardGridStyle : undefined"
         >
-          <grid-item v-for="item in dashboardLayout"
+          <component
+            :is="isLayoutEditable ? GridItem : 'article'"
+            v-for="item in renderedDashboardItems"
             :key="item.i"
-            :x="item.x"
-            :y="item.y"
-            :w="item.w"
-            :h="item.h"
-            :i="item.i"
-            :min-w="item.minW || 2"
-            :min-h="item.minH || 2"
-            :is-draggable="isLayoutEditable"
-            :is-resizable="isLayoutEditable"
-            drag-allow-from=".widget-header-bar"
-            :drag-option="dashboardGridDragOption"
-            :resize-option="dashboardGridResizeOption"
+            :id="isLayoutEditable ? undefined : reportSectionTargetId(item.i)"
+            :tabindex="isLayoutEditable ? undefined : -1"
+            v-bind="isLayoutEditable ? editableTileProps(item) : {}"
+            :style="isLayoutEditable ? undefined : readingCardStyle(item)"
             @move="handleDashboardGridMove"
             @dragend="clearDashboardGridPreview"
             @moved="clearDashboardGridPreview"
             @resize="handleDashboardGridResize"
             @resized="clearDashboardGridPreview"
 
-            class="grid-item-card" :class="{ 'is-editing': isLayoutEditable }"
+            class="grid-item-card" :class="{ 'is-editing': isLayoutEditable, 'standalone-summary': isStandaloneSummary(item) }"
           >
             <div class="widget-container">
               <!-- Widget Header with Actions -->
               <div class="widget-header-bar" v-if="isLayoutEditable">
-                 <span class="widget-drag-handle"><el-icon><Rank /></el-icon></span>
+                 <span class="widget-drag-handle"><span data-slot="icon"><MoveIcon /></span></span>
                  <span class="widget-label">{{ getWidgetLabel(item) }}</span>
-                 <span class="widget-resize-hint">{{ t('metrics.customization.resizeHint') }}</span>
-                 <el-button
-                   v-if="canConfigureWidget(item)"
-                   :aria-label="t('metrics.widgetConfig.editAction')"
-                   :title="t('metrics.widgetConfig.editAction')"
-                   size="small"
-                   link
-                   @click.stop="openWidgetConfig(item)"
-                 >
-                   <el-icon><Setting /></el-icon>
-                 </el-button>
-                 <el-button :aria-label="t('buttons.delete')" :title="t('buttons.delete')" size="small" link type="danger" @click.stop="removeWidget(item.i)">
-                   <el-icon><Close /></el-icon>
-                 </el-button>
+                 <Button v-if="canConfigureWidget(item)" :aria-label="t('metrics.widgetConfig.editAction')" :title="t('metrics.widgetConfig.editAction')" @click.stop="openWidgetConfig(item)" type="button" variant="ghost" size="sm">
+                   <span data-slot="icon"><SettingsIcon /></span>
+                 </Button>
+                 <Button :aria-label="t('buttons.delete')" :title="t('buttons.delete')" @click.stop="removeWidget(item.i)" type="button" variant="destructive" size="sm">
+                   <span data-slot="icon"><XIcon /></span>
+                 </Button>
               </div>
 
               <!-- Widget Content Overlay -->
               <div class="widget-inner">
                 <!-- Overview Widget -->
-                <div v-if="isWidgetType(item, 'core.overview')" class="widget-content" v-loading="overviewLoading">
+                <Alert v-if="!isWidgetType(item, 'core.devices') && !isWidgetType(item, 'core.events') && reportLoadErrors[resolvedWidgetType(item) ?? '']" variant="destructive">
+                  <AlertTitle>{{ reportLoadErrors[resolvedWidgetType(item) ?? ''] }}</AlertTitle>
+                </Alert>
+                <div v-else-if="isWidgetType(item, 'core.overview')" class="widget-content" :aria-busy="Boolean(overviewLoading)">
                   <div v-if="hasCustomWidgetTitle(item)" class="widget-header">
                     <span>{{ getWidgetLabel(item) }}</span>
                   </div>
@@ -140,101 +191,92 @@
                     <div v-for="metric in overviewItemsForWidget(item)" :key="metric.key" class="overview-mini-card">
                        <p class="mini-label">
                          <span>{{ metric.label }}</span>
-                         <MetricHelpIcon :content="metric.help" />
+                         <MetricHelpIcon v-if="metric.key !== OVERVIEW_METRIC_KEYS.eventOccurrences" :content="metric.help" />
                        </p>
                        <p class="mini-value">{{ metric.value }}</p>
                     </div>
                   </div>
-                  <el-empty v-else :description="t('metrics.noData')" :image-size="60" />
+                  <Empty v-else><EmptyDescription>{{ t(overviewLoading ? 'status.loading' : 'metrics.noData') }}</EmptyDescription></Empty>
                 </div>
 
                 <!-- Trends Widget -->
-                <div v-else-if="isWidgetType(item, 'core.trends')" class="widget-content" v-loading="trendsLoading">
+                <div v-else-if="isWidgetType(item, 'core.trends')" class="widget-content" :aria-busy="Boolean(trendsLoading)">
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
-                      <MetricHelpIcon :content="businessTrendsHelp" />
                    </div>
                    <div :id="'chart-business-' + item.i" class="echart-container"></div>
                 </div>
 
                 <!-- Top Events Widget -->
-                <div v-else-if="isWidgetType(item, 'core.topEvents')" class="widget-content" v-loading="topEventsLoading">
+                <div v-else-if="isWidgetType(item, 'core.topEvents')" class="widget-content" :aria-busy="Boolean(topEventsLoading)">
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
-                      <MetricHelpIcon :content="t('metrics.help.topEvents')" />
                    </div>
-                   <el-table :data="topEvents?.items || []" size="small" style="width: 100%">
-                      <el-table-column :label="t('tables.eventType')" min-width="160" show-overflow-tooltip>
-                        <template #default="{ row }">
-                          <SemanticEventLabel v-bind="eventPresentation(row.eventType)" />
-                        </template>
-                      </el-table-column>
-                      <el-table-column prop="count" :label="t('tables.count')" min-width="120" />
-                   </el-table>
+                   <DataTable :rows="topEvents?.items || []" :column-count="2">
+                     <template #header>
+                       <TableHead style="min-width: 160px">{{ t('tables.eventType') }}</TableHead>
+                       <TableHead style="min-width: 120px">{{ t('tables.count') }}</TableHead>
+                     </template>
+                     <template #row="{ row }">
+                       <TableCell><SemanticEventLabel v-bind="eventPresentation(row.eventType)" :show-help="false" /></TableCell>
+                       <TableCell>{{ row.count }}</TableCell>
+                     </template>
+                   </DataTable>
                 </div>
 
                 <!-- Product Funnel Widget -->
-                <div v-else-if="isWidgetType(item, 'core.productFunnel')" class="widget-content" v-loading="productFunnelLoading">
+                <div v-else-if="isWidgetType(item, 'core.productFunnel')" class="widget-content" :aria-busy="Boolean(productFunnelLoading)">
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
                       <MetricHelpIcon :content="t('metrics.help.productFunnel')" />
                    </div>
-                   <el-empty v-if="!dashboardAnalyticsConfig.funnel" :description="t('metrics.notConfigured')" :image-size="60" />
-                   <el-table v-else :data="productFunnelRows" size="small" style="width: 100%">
-                      <el-table-column prop="groupKey" :label="t('tables.group')" min-width="140" show-overflow-tooltip>
-                        <template #default="{ row }">{{ funnelGroupLabel(row.groupKey) }}</template>
-                      </el-table-column>
-                      <el-table-column :label="t('tables.step')" min-width="180" show-overflow-tooltip>
-                        <template #default="{ row }">
-                          <SemanticEventLabel v-bind="eventPresentation(row.step)" />
-                        </template>
-                      </el-table-column>
-                      <el-table-column prop="users" :label="productFunnelCountLabel" min-width="90" />
-                      <el-table-column prop="conversionRate" :label="t('tables.conversion')" min-width="110">
-                        <template #default="{ row }">{{ formatPercent(row.conversionRate) }}</template>
-                      </el-table-column>
-                      <el-table-column prop="dropOffRate" :label="t('tables.dropOff')" min-width="100">
-                        <template #default="{ row }">{{ formatPercent(row.dropOffRate) }}</template>
-                      </el-table-column>
-                   </el-table>
+                   <Empty v-if="!dashboardAnalyticsConfig.funnel"><EmptyDescription>{{ t('metrics.notConfigured') }}</EmptyDescription></Empty>
+                   <DataTable v-else :rows="productFunnelRows" :column-count="5">
+                     <template #header>
+                       <TableHead style="min-width: 140px">{{ t('tables.group') }}</TableHead>
+                       <TableHead style="min-width: 180px">{{ t('tables.step') }}</TableHead>
+                       <TableHead style="min-width: 90px">{{ productFunnelCountLabel }}</TableHead>
+                       <TableHead style="min-width: 110px">{{ t('tables.conversion') }}</TableHead>
+                       <TableHead style="min-width: 100px">{{ t('tables.dropOff') }}</TableHead>
+                     </template>
+                     <template #row="{ row }">
+                       <TableCell>{{ funnelGroupLabel(row.groupKey) }}</TableCell>
+                       <TableCell><SemanticEventLabel v-bind="eventPresentation(row.step)" :show-help="false" /></TableCell>
+                       <TableCell>{{ row.users }}</TableCell>
+                       <TableCell>{{ row.conversionRate === null ? '—' : formatPercent(row.conversionRate) }}</TableCell>
+                       <TableCell>{{ row.dropOffRate === null ? '—' : formatPercent(row.dropOffRate) }}</TableCell>
+                     </template>
+                   </DataTable>
                 </div>
 
                 <!-- Retention Widget -->
-                <div v-else-if="isWidgetType(item, 'core.retention')" class="widget-content" v-loading="retentionLoading">
+                <div v-else-if="isWidgetType(item, 'core.retention')" class="widget-content" :aria-busy="Boolean(retentionLoading)">
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
-                      <MetricHelpIcon :content="t('metrics.help.retention')" />
+                      <MetricHelpIcon :content="legacyRetentionHelp" />
+                      <Badge v-if="retention && !retention.observationComplete" variant="outline">{{ t('metrics.retentionPending') }}</Badge>
                    </div>
-                   <el-empty v-if="!dashboardAnalyticsConfig.retention" :description="t('metrics.notConfigured')" :image-size="60" />
+                   <Empty v-if="!dashboardAnalyticsConfig.retention"><EmptyDescription>{{ t('metrics.notConfigured') }}</EmptyDescription></Empty>
                    <template v-else>
-                   <div class="retention-summary">
-                     <span>{{ t('tables.cohortUsers') }}</span>
-                     <strong>{{ formatNumber(retention?.cohortUsers || 0) }}</strong>
-                   </div>
-                   <p v-if="retention" class="retention-observation-note">
-                     {{ t(retention.observationComplete
-                       ? 'metrics.retentionObservationComplete'
-                       : 'metrics.retentionObservationPartial', {
-                       cohortEnd: formatTimestamp(retention.rangeEnd),
-                       observationEnd: formatTimestamp(retention.observationEnd),
-                       requestedObservationEnd: formatTimestamp(retention.requestedObservationEnd),
-                     }) }}
-                   </p>
-                   <el-table :data="retention?.buckets || []" size="small" style="width: 100%">
-                      <el-table-column prop="day" :label="t('tables.day')" min-width="80">
-                        <template #default="{ row }">D{{ row.day }}</template>
-                      </el-table-column>
-                      <el-table-column prop="eligibleUsers" :label="t('tables.eligibleUsers')" min-width="110" />
-                      <el-table-column prop="retainedUsers" :label="t('tables.users')" min-width="100" />
-                      <el-table-column prop="retentionRate" :label="t('tables.retention')" min-width="110">
-                        <template #default="{ row }">{{ formatPercent(row.retentionRate) }}</template>
-                      </el-table-column>
-                   </el-table>
+                   <DataTable :busy="retentionLoading" :rows="retention?.buckets || []" :column-count="4">
+                     <template #header>
+                       <TableHead style="min-width: 80px">{{ t('tables.day') }}</TableHead>
+                       <TableHead style="min-width: 110px">{{ t('tables.eligibleUsers') }}</TableHead>
+                       <TableHead style="min-width: 100px">{{ t('tables.users') }}</TableHead>
+                       <TableHead style="min-width: 110px">{{ t('tables.retention') }}</TableHead>
+                     </template>
+                     <template #row="{ row }">
+                       <TableCell>D{{ row.day }}</TableCell>
+                       <TableCell>{{ row.eligibleUsers }}</TableCell>
+                       <TableCell>{{ row.retainedUsers }}</TableCell>
+                       <TableCell>{{ row.eligibleUsers > 0 ? formatPercent(row.retentionRate) : '—' }}</TableCell>
+                     </template>
+                   </DataTable>
                    </template>
                 </div>
 
                 <!-- Traffic Trends Widget -->
-                <div v-else-if="isWidgetType(item, 'core.trafficOverview')" class="widget-content" v-loading="trafficSummaryLoading">
+                <div v-else-if="isWidgetType(item, 'core.trafficOverview')" class="widget-content" :aria-busy="Boolean(trafficSummaryLoading)">
                   <div v-if="hasCustomWidgetTitle(item)" class="widget-header">
                     <span>{{ getWidgetLabel(item) }}</span>
                   </div>
@@ -244,11 +286,11 @@
                       <p class="mini-value">{{ val }}</p>
                     </div>
                   </div>
-                  <el-empty v-else :description="t('metrics.noData')" :image-size="60" />
+                  <Empty v-else><EmptyDescription>{{ t('metrics.noData') }}</EmptyDescription></Empty>
                 </div>
 
                 <!-- Traffic Trends Widget -->
-                <div v-else-if="isWidgetType(item, 'core.trafficTrends')" class="widget-content" v-loading="trafficTrendsLoading">
+                <div v-else-if="isWidgetType(item, 'core.trafficTrends')" class="widget-content" :aria-busy="Boolean(trafficTrendsLoading)">
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
                    </div>
@@ -256,26 +298,36 @@
                 </div>
                 
                 <!-- Rankings Widget -->
-                <div v-else-if="isWidgetType(item, 'core.topPages')" class="widget-content" v-loading="topPagesLoading">
+                <div v-else-if="isWidgetType(item, 'core.topPages')" class="widget-content" :aria-busy="Boolean(topPagesLoading)">
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
                    </div>
-                   <el-table :data="topPages" size="small" style="width: 100%">
-                      <el-table-column prop="key" :label="t('tables.page')" min-width="120" show-overflow-tooltip />
-                      <el-table-column prop="count" :label="t('tables.count')" min-width="120" />
-                   </el-table>
+                   <DataTable :rows="topPages" :column-count="2">
+                     <template #header>
+                       <TableHead style="min-width: 120px">{{ t('tables.page') }}</TableHead>
+                       <TableHead style="min-width: 120px">{{ t('tables.count') }}</TableHead>
+                     </template>
+                     <template #row="{ row }">
+                       <TableCell>{{ row.key }}</TableCell>
+                       <TableCell>{{ row.count }}</TableCell>
+                     </template>
+                   </DataTable>
                 </div>
 
-                <div v-else-if="isWidgetType(item, 'core.topReferrers')" class="widget-content" v-loading="topReferrersLoading">
+                <div v-else-if="isWidgetType(item, 'core.topReferrers')" class="widget-content" :aria-busy="Boolean(topReferrersLoading)">
                   <div class="widget-header">
                     <span>{{ getWidgetLabel(item) }}</span>
                   </div>
-                  <el-table :data="topReferrers" size="small" style="width: 100%">
-                    <el-table-column :label="t('tables.referrer')" min-width="180" show-overflow-tooltip>
-                      <template #default="{ row }">{{ row.key || t('metrics.directTraffic') }}</template>
-                    </el-table-column>
-                    <el-table-column prop="count" :label="t('tables.count')" min-width="120" />
-                  </el-table>
+                  <DataTable :rows="topReferrers" :column-count="2">
+                    <template #header>
+                      <TableHead style="min-width: 180px">{{ t('tables.referrer') }}</TableHead>
+                      <TableHead style="min-width: 120px">{{ t('tables.count') }}</TableHead>
+                    </template>
+                    <template #row="{ row }">
+                      <TableCell>{{ row.key || t('metrics.directTraffic') }}</TableCell>
+                      <TableCell>{{ row.count }}</TableCell>
+                    </template>
+                  </DataTable>
                 </div>
 
                 <!-- Counters Widget -->
@@ -293,6 +345,8 @@
                   class="widget-content"
                   :project-id="filters.projectId"
                   :metric-key="typeof item.config?.metricKey === 'string' ? item.config.metricKey : ''"
+                  :response-metric-key="typeof item.config?.responseMetricKey === 'string' ? item.config.responseMetricKey : undefined"
+                  :interval="widgetTrendInterval(item)"
                   :title="getWidgetLabel(item)"
                   :empty-description="metricEmptyDescription(item)"
                   :definition="metricDefinitionForWidget(item)"
@@ -302,94 +356,76 @@
                 />
 
                 <!-- Traffic Table Widget -->
-                <div v-else-if="isWidgetType(item, 'core.traffic')" class="widget-content" v-loading="trafficLoading">
+                <div v-else-if="isWidgetType(item, 'core.traffic')" class="widget-content" :aria-busy="Boolean(trafficLoading)">
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
                    </div>
-                   <el-table :data="traffic.items" size="small" style="width: 100%">
-                      <el-table-column prop="deviceId" :label="t('tables.deviceId')" min-width="120" show-overflow-tooltip />
-                      <el-table-column prop="pagePath" :label="t('tables.page')" min-width="200" show-overflow-tooltip />
-                      <el-table-column prop="referrer" :label="t('tables.referrer')" min-width="150" show-overflow-tooltip />
-                      <el-table-column prop="metricTimestamp" :label="t('tables.eventTime')" min-width="140">
-                         <template #default="{ row }">{{ formatTimestamp(row.metricTimestamp) }}</template>
-                      </el-table-column>
-                   </el-table>
+                   <DataTable :busy="refreshing || trafficLoading" :rows="traffic.items" :column-count="4">
+                     <template #header>
+                       <TableHead style="min-width: 120px">{{ t('tables.deviceId') }}</TableHead>
+                       <TableHead style="min-width: 200px">{{ t('tables.page') }}</TableHead>
+                       <TableHead style="min-width: 150px">{{ t('tables.referrer') }}</TableHead>
+                       <TableHead style="min-width: 140px">{{ t('tables.eventTime') }}</TableHead>
+                     </template>
+                     <template #row="{ row }">
+                       <TableCell>{{ row.deviceId }}</TableCell>
+                       <TableCell>{{ row.pagePath }}</TableCell>
+                       <TableCell>{{ row.referrer }}</TableCell>
+                       <TableCell>{{ formatTimestamp(row.metricTimestamp) }}</TableCell>
+                     </template>
+                   </DataTable>
                    <div class="widget-footer-mini">
-                      <el-pagination
-                        size="small"
-                        layout="prev, pager, next"
-                        :total="traffic.total"
-                        :page-size="traffic.pageSize"
-                        :current-page="traffic.page"
-                        @current-change="handleTrafficPageChange"
-                      />
+                      <TablePagination :disabled="refreshing || trafficLoading" :total="traffic.total" :page-size="traffic.pageSize" :page="traffic.page" @update:page="handleTrafficPageChange" />
                    </div>
                 </div>
 
                 <!-- Events Table Widget -->
-                <div v-else-if="isWidgetType(item, 'core.events')" class="widget-content" v-loading="eventsLoading">
+                <div v-else-if="isWidgetType(item, 'core.events')" class="widget-content" :aria-busy="Boolean(eventsLoading)">
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
-                      <EventLegendPopover :events="currentEventLegendEvents" />
+                      <div class="event-record-tools">
+                        <ChoicePicker v-if="eventSchemaVersions.length" v-model="filters.eventSchemaSelection" :label="t('analyticsFilters.eventRecordVersion')" class="event-record-version" @update:model-value="applyEventRecordVersion" :options="[...(defaultEventSchemaVersion === undefined ? [] : [{ value: 'default', label: t('analyticsFilters.eventRecordDefaultVersion', { version: defaultEventSchemaVersion }) }]), ...(historicalEventSchemaVersions).map(version => ({ value: String(version), label: `V${version}` })), { value: 'all', label: t('analyticsFilters.eventRecordAllVersions') }]" />
+                        <EventLegendPopover :events="currentEventLegendEvents" />
+                      </div>
                    </div>
-                   <el-table :data="events.items" size="small" style="width: 100%">
-                      <el-table-column :label="t('tables.eventType')" min-width="160" show-overflow-tooltip>
-                        <template #default="{ row }">
-                          <SemanticEventLabel v-bind="eventPresentation(row.eventType)" :show-help="false" />
-                        </template>
-                      </el-table-column>
-                      <el-table-column prop="eventTimestamp" :label="t('tables.eventTime')" min-width="160">
-                         <template #default="{ row }">{{ formatTimestamp(row.eventTimestamp) }}</template>
-                      </el-table-column>
-                      <el-table-column :label="t('tables.analyticsIdentity')" min-width="220">
-                        <template #header>
-                          <span>{{ t('tables.analyticsIdentity') }}</span>
-                          <el-tooltip :content="t('metrics.analyticsIdentity.help')" placement="top">
-                            <el-icon class="table-header-help" tabindex="0"><InfoFilled /></el-icon>
-                          </el-tooltip>
-                        </template>
-                        <template #default="{ row }">
-                          <div class="analytics-identity-cell">
+                   <Alert v-if="reportLoadErrors['core.events']" variant="destructive">
+                     <AlertTitle>{{ reportLoadErrors['core.events'] }}</AlertTitle>
+                   </Alert>
+                   <DataTable v-else :busy="refreshing || eventsLoading" :rows="events.items" :column-count="5" :empty-text="t('analyticsFilters.eventRecordsEmpty')">
+                     <template #header>
+                       <TableHead style="min-width: 160px">{{ t('tables.eventType') }}</TableHead>
+                       <TableHead style="min-width: 160px">{{ t('tables.eventTime') }}</TableHead>
+                       <TableHead style="min-width: 220px"><span>{{ t('tables.analyticsIdentity') }}</span>
+                          <Tooltip><TooltipTrigger as-child>
+                            <span class="table-header-help" tabindex="0" data-slot="icon"><InfoIcon /></span>
+                          </TooltipTrigger><TooltipContent class="max-w-xs whitespace-normal">{{ t('metrics.analyticsIdentity.help') }}</TooltipContent></Tooltip></TableHead>
+                       <TableHead style="min-width: 240px">{{ t('tables.properties') }}</TableHead>
+                       <TableHead class="table-row-actions" style="min-width: 108px">{{ t('buttons.actions') }}</TableHead>
+                     </template>
+                     <template #row="{ row }">
+                       <TableCell><SemanticEventLabel v-bind="eventPresentation(row.eventType)" :show-help="false" /></TableCell>
+                       <TableCell>{{ formatTimestamp(row.eventTimestamp) }}</TableCell>
+                       <TableCell><div class="analytics-identity-cell">
                             <code>{{ row.resolvedActorId || row.userId || '—' }}</code>
                             <div class="analytics-identity-meta">
-                              <el-tag size="small" effect="plain">
+                              <Badge variant="outline">
                                 {{ identityScopeLabel(row.identityScope) }}
-                              </el-tag>
-                              <el-tooltip
-                                v-if="row.actorLinked"
-                                :content="t('metrics.analyticsIdentity.linkedHelp', { rawActor: row.userId })"
-                                placement="top"
-                              >
-                                <el-tag size="small" type="success" effect="plain">
+                              </Badge>
+                              <Tooltip v-if="row.actorLinked"><TooltipTrigger as-child>
+                                <Badge variant="outline">
                                   {{ t('metrics.analyticsIdentity.linked') }}
-                                </el-tag>
-                              </el-tooltip>
+                                </Badge>
+                              </TooltipTrigger><TooltipContent class="max-w-xs whitespace-normal">{{ t('metrics.analyticsIdentity.linkedHelp', { rawActor: row.userId ?? '—' }) }}</TooltipContent></Tooltip>
                             </div>
-                          </div>
-                        </template>
-                      </el-table-column>
-                      <el-table-column prop="properties" :label="t('tables.properties')" min-width="240">
-                         <template #default="{ row }">
-                           <EventPropertiesPreview :value="row.properties" :definitions="analyticsProperties" />
-                         </template>
-                      </el-table-column>
-                      <el-table-column :label="t('buttons.actions')" width="108" fixed="right">
-                        <template #default="{ row }">
-                          <el-button link type="primary" @click="openUserJourney(row)">
+                          </div></TableCell>
+                       <TableCell><EventPropertiesPreview :value="row.properties" :definitions="analyticsProperties" /></TableCell>
+                       <TableCell class="table-row-actions"><Button @click="openUserJourney(row)" type="button" variant="ghost" size="default">
                             {{ t('metrics.userJourney.view') }}
-                          </el-button>
-                        </template>
-                      </el-table-column>
-                   </el-table>
-                   <div class="widget-footer-mini">
-                      <el-pagination
-                        size="small"
-                        layout="prev, pager, next"
-                        :total="events.total"
-                        :page-size="events.pageSize"
-                        :current-page="events.page"
-                        @current-change="handleEventsPageChange"
-                      />
+                          </Button></TableCell>
+                     </template>
+                   </DataTable>
+                   <div v-if="!reportLoadErrors['core.events']" class="widget-footer-mini">
+                      <TablePagination :disabled="refreshing || eventsLoading" :total="events.total" :page-size="events.pageSize" :page="events.page" @update:page="handleEventsPageChange" />
                    </div>
                 </div>
 
@@ -397,66 +433,85 @@
                 <div
                   v-else-if="isWidgetType(item, 'core.devices')"
                   class="widget-content"
-                  v-loading="devicesLoading || appVersionsLoading"
+                  :aria-busy="Boolean(devicesLoading || appVersionsLoading)"
                 >
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
                    </div>
+                   <div class="report-filters">
+                     <DashboardScopedFilters
+                       :open="versionFiltersOpen"
+                       :label="t('filters.versionFilters')"
+                       :detail="false" :show-report-ids="false" :show-related-id="false" :show-device-id="false"
+                       :show-granularity="false" :granularity="filters.granularity"
+                       user-id="" resolved-actor-id="" device-id=""
+                       :disabled="!layoutVisible || refreshing || isLayoutEditable"
+                       @update:open="setVersionFiltersOpen"
+                       @apply="applyFilters('versions')"
+                     >
+                       <AnalyticsPropertyFilters
+                         ref="versionPropertyFiltersRefs"
+                         v-model="filters.versionPropertyFilters"
+                         :project-id="filters.projectId"
+                         version-distribution
+                       />
+                     </DashboardScopedFilters>
+                     <ul v-if="appliedVersionLabels.length" class="applied-scope" :aria-label="t('filters.appliedConditions')">
+                       <li v-for="(label, index) in appliedVersionLabels" :key="index">{{ label }}</li>
+                     </ul>
+                   </div>
                    <AppVersionDistribution
                      :distribution="appVersions"
                      :failed="appVersionsFailed"
+                     :loading="appVersionsLoading"
                    />
-                   <el-table :data="devices.items" size="small" style="width: 100%">
-                      <el-table-column prop="deviceId" :label="t('tables.deviceId')" min-width="120" show-overflow-tooltip />
-                      <el-table-column prop="deviceModel" :label="t('tables.model')" min-width="120" show-overflow-tooltip />
-                      <el-table-column prop="appVersion" :label="t('tables.registrationVersion')" min-width="120" />
-                      <el-table-column prop="createdAt" :label="t('tables.registrationTime')" min-width="140">
-                         <template #default="{ row }">{{ formatTimestamp(new Date(row.createdAt).getTime()) }}</template>
-                      </el-table-column>
-                      <el-table-column prop="lastActiveAt" :label="t('tables.lastActive')" min-width="140">
-                         <template #default="{ row }">{{ formatTimestamp(new Date(row.lastActiveAt).getTime()) }}</template>
-                      </el-table-column>
-                      <el-table-column prop="isBanned" :label="t('tables.status')" min-width="100">
-                        <template #default="{ row }">
-                          <el-tag size="small" :type="row.isBanned ? 'danger' : 'success'">
+                   <Alert v-if="reportLoadErrors['core.devices']" variant="destructive">
+                     <AlertTitle>{{ reportLoadErrors['core.devices'] }}</AlertTitle>
+                   </Alert>
+                   <DataTable v-else :busy="refreshing || devicesLoading" :rows="devices.items" :column-count="6">
+                     <template #header>
+                       <TableHead style="min-width: 120px">{{ t('tables.deviceId') }}</TableHead>
+                       <TableHead style="min-width: 120px">{{ t('tables.model') }}</TableHead>
+                       <TableHead style="min-width: 120px">{{ t('tables.registrationVersion') }}</TableHead>
+                       <TableHead style="min-width: 140px">{{ t('tables.registrationTime') }}</TableHead>
+                       <TableHead style="min-width: 140px">{{ t('tables.lastActive') }}</TableHead>
+                       <TableHead style="min-width: 100px">{{ t('tables.status') }}</TableHead>
+                     </template>
+                     <template #row="{ row }">
+                       <TableCell>{{ row.deviceId }}</TableCell>
+                       <TableCell>{{ row.deviceModel }}</TableCell>
+                       <TableCell>{{ row.appVersion }}</TableCell>
+                       <TableCell>{{ formatTimestamp(new Date(row.createdAt).getTime()) }}</TableCell>
+                       <TableCell>{{ formatTimestamp(new Date(row.lastActiveAt).getTime()) }}</TableCell>
+                       <TableCell><Badge :variant="(row.isBanned ? 'danger' : 'success') === 'danger' ? 'destructive' : 'secondary'">
                             {{ row.isBanned ? t('status.banned') : t('status.normal') }}
-                          </el-tag>
-                        </template>
-                      </el-table-column>
-                   </el-table>
-                   <div class="widget-footer-mini">
-                      <el-pagination
-                        size="small"
-                        layout="prev, pager, next"
-                        :total="devices.total"
-                        :page-size="devices.pageSize"
-                        :current-page="devices.page"
-                        @current-change="handleDevicesPageChange"
-                      />
+                          </Badge></TableCell>
+                     </template>
+                   </DataTable>
+                   <div v-if="!reportLoadErrors['core.devices']" class="widget-footer-mini">
+                      <TablePagination :disabled="refreshing || devicesLoading" :total="devices.total" :page-size="devices.pageSize" :page="devices.page" @update:page="handleDevicesPageChange" />
                    </div>
                 </div>
 
                 <!-- Sessions Table Widget -->
-                <div v-else-if="isWidgetType(item, 'core.sessions')" class="widget-content" v-loading="sessionsLoading">
+                <div v-else-if="isWidgetType(item, 'core.sessions')" class="widget-content" :aria-busy="Boolean(sessionsLoading)">
                    <div class="widget-header">
                       <span>{{ getWidgetLabel(item) }}</span>
                    </div>
-                   <el-table :data="sessions.items" size="small" style="width: 100%">
-                      <el-table-column prop="sessionId" :label="t('tables.sessionId')" min-width="120" show-overflow-tooltip />
-                      <el-table-column prop="sessionDurationMs" :label="t('tables.duration')" min-width="120">
-                         <template #default="{ row }">{{ formatDuration(row.sessionDurationMs) }}</template>
-                      </el-table-column>
-                      <el-table-column prop="eventCount" :label="t('tables.events')" min-width="120" />
-                   </el-table>
+                   <DataTable :busy="refreshing || sessionsLoading" :rows="sessions.items" :column-count="3">
+                     <template #header>
+                       <TableHead style="min-width: 120px">{{ t('tables.sessionId') }}</TableHead>
+                       <TableHead style="min-width: 120px">{{ t('tables.duration') }}</TableHead>
+                       <TableHead style="min-width: 120px">{{ t('tables.events') }}</TableHead>
+                     </template>
+                     <template #row="{ row }">
+                       <TableCell>{{ row.sessionId }}</TableCell>
+                       <TableCell>{{ formatDuration(row.sessionDurationMs) }}</TableCell>
+                       <TableCell>{{ row.eventCount }}</TableCell>
+                     </template>
+                   </DataTable>
                    <div class="widget-footer-mini">
-                      <el-pagination
-                        size="small"
-                        layout="prev, pager, next"
-                        :total="sessions.total"
-                        :page-size="sessions.pageSize"
-                        :current-page="sessions.page"
-                        @current-change="handleSessionsPageChange"
-                      />
+                      <TablePagination :disabled="refreshing || sessionsLoading" :total="sessions.total" :page-size="sessions.pageSize" :page="sessions.page" @update:page="handleSessionsPageChange" />
                    </div>
                 </div>
 
@@ -478,59 +533,41 @@
                   />
                 </div>
 
-                <el-empty v-else :description="t('metrics.dashboardUnsupportedWidget')" :image-size="60" />
+                <Empty v-else><EmptyDescription>{{ t('metrics.dashboardUnsupportedWidget') }}</EmptyDescription></Empty>
               </div>
             </div>
-          </grid-item>
+          </component>
           <div
             v-if="dashboardGridPreview"
             class="dashboard-grid-drop-preview"
             :style="dashboardGridPreviewStyle(dashboardGridPreview)"
             aria-hidden="true"
           />
-        </grid-layout>
+        </component>
       </div>
 
-    <el-dialog
-      v-model="widgetConfigDialogVisible"
-      :title="t('metrics.widgetConfig.dialogTitle', { widget: pendingWidgetLabel })"
-      width="620px"
-    >
-      <el-form :model="widgetConfigForm" label-position="top">
+    </div>
+    <ModalPanel v-model:open="widgetConfigDialogVisible" :title="t('metrics.widgetConfig.dialogTitle', { widget: pendingWidgetLabel })" max-width="620px">
+      <form data-layout="stack" @submit.prevent>
         <div v-if="widgetConfigTargetId" class="widget-size-fields">
-          <el-form-item :label="t('metrics.widgetConfig.width')">
-            <el-input-number v-model="widgetConfigForm.width" :min="widgetConfigMinWidth" :max="12" />
-          </el-form-item>
-          <el-form-item :label="t('metrics.widgetConfig.height')">
-            <el-input-number v-model="widgetConfigForm.height" :min="widgetConfigMinHeight" :max="40" />
-          </el-form-item>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.width') }}</div><NumberField v-model="widgetConfigForm.width" :min="widgetConfigMinWidth" :max="DASHBOARD_GRID.columns"><NumberFieldContent><NumberFieldInput :aria-label="t('metrics.widgetConfig.width')" /></NumberFieldContent></NumberField></div>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.height') }}</div><NumberField v-model="widgetConfigForm.height" :min="widgetConfigMinHeight" :max="DASHBOARD_GRID.maxItemRows"><NumberFieldContent><NumberFieldInput :aria-label="t('metrics.widgetConfig.height')" /></NumberFieldContent></NumberField></div>
         </div>
-        <el-form-item :label="t('metrics.widgetConfig.customTitle')">
-          <el-input
-            v-model="widgetConfigForm.title"
-            maxlength="100"
-            clearable
-            :placeholder="t('metrics.widgetConfig.customTitlePlaceholder')"
-          />
-        </el-form-item>
+        <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.customTitle') }}</div><Input :aria-label="t('metrics.widgetConfig.customTitle')" v-model="widgetConfigForm.title" maxlength="100" :placeholder="t('metrics.widgetConfig.customTitlePlaceholder')" /></div>
 
         <template v-if="widgetConfigType === 'core.overview'">
-          <el-form-item :label="t('metrics.widgetConfig.overviewMetrics')" required>
-            <OrderedSelectionEditor
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.overviewMetrics') }}</div><OrderedSelectionEditor
               v-model="widgetConfigForm.overviewMetricKeys"
               :options="overviewMetricSelectionOptions"
               :placeholder="t('metrics.widgetConfig.overviewMetricsPlaceholder')"
               :empty-text="t('metrics.widgetConfig.overviewMetricsEmpty')"
               :move-up-label="t('metrics.widgetConfig.moveUp')"
               :move-down-label="t('metrics.widgetConfig.moveDown')"
-            />
-          </el-form-item>
-          <p class="form-tip">{{ t('metrics.widgetConfig.overviewMetricsTip') }}</p>
+            /></div>
         </template>
 
         <template v-else-if="widgetConfigType === 'core.counters'">
-          <el-form-item :label="t('metrics.widgetConfig.counterKeys')" required>
-            <OrderedSelectionEditor
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.counterKeys') }}</div><OrderedSelectionEditor
               v-model="widgetConfigForm.counterKeys"
               :options="counterSelectionOptions"
               :placeholder="t('metrics.widgetConfig.counterKeysPlaceholder')"
@@ -538,124 +575,45 @@
               :move-up-label="t('metrics.widgetConfig.moveUp')"
               :move-down-label="t('metrics.widgetConfig.moveDown')"
               :loading="counterOptionsLoading"
-            />
-          </el-form-item>
-          <p class="form-tip">{{ t('metrics.widgetConfig.counterKeysTip') }}</p>
+            /></div>
         </template>
 
         <template v-else-if="widgetConfigType === 'core.governedMetric'">
-          <el-form-item :label="t('metrics.widgetConfig.governedMetric')" required>
-            <el-select
-              v-model="widgetConfigForm.metricKey"
-              filterable
-              style="width: 100%"
-              :loading="analyticsMetricDefinitionsLoading"
-              :placeholder="t('metrics.widgetConfig.governedMetricPlaceholder')"
-            >
-              <el-option
-                v-for="metric in activeAnalyticsMetricDefinitions"
-                :key="metric.metricKey"
-                :label="localizedMetricName(metric)"
-                :value="metric.metricKey"
-              >
-                <span>{{ localizedMetricName(metric) }}</span>
-                <small class="metric-option-key">{{ metric.metricKey }}</small>
-              </el-option>
-            </el-select>
-          </el-form-item>
-          <p class="form-tip">{{ t('metrics.widgetConfig.governedMetricTip') }}</p>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.governedMetric') }}</div><ChoicePicker :label="t('metrics.widgetConfig.governedMetric')" v-model="widgetConfigForm.metricKey" style="width: 100%" :placeholder="t('metrics.widgetConfig.governedMetricPlaceholder')" :aria-busy="analyticsMetricDefinitionsLoading" :options="[...(activeAnalyticsMetricDefinitions).map(metric => ({ value: metric.metricKey, label: localizedMetricName(metric) }))]" /></div>
+          <div v-if="activeAnalyticsMetricDefinitions.some(metric => metric.metricKey === widgetConfigForm.metricKey && metric.metricType === 'UNIQUE_ACTORS')" data-slot="field">
+            <div class="field-label">{{ t('metrics.widgetConfig.metricPresentation') }}</div>
+            <ChoicePicker
+              v-model="widgetConfigForm.metricPresentation"
+              :label="t('metrics.widgetConfig.metricPresentation')"
+              :options="[
+                { value: 'total', label: t('metrics.widgetConfig.metricTotal') },
+                { value: 'day', label: t('metrics.widgetConfig.metricDaily') },
+                { value: 'week', label: t('metrics.widgetConfig.metricWeekly') },
+              ]"
+            />
+          </div>
         </template>
 
         <template v-else-if="widgetConfigType === 'core.productFunnel'">
-          <el-form-item :label="t('metrics.widgetConfig.funnelSteps')" required>
-            <el-select
-              v-model="widgetConfigForm.funnelSteps"
-              multiple
-              filterable
-              style="width: 100%"
-              :placeholder="t('metrics.widgetConfig.funnelStepsPlaceholder')"
-            >
-              <el-option
-                v-for="definition in activeSemanticDefinitions"
-                :key="definition.semanticKey"
-                :label="semanticDefinitionLabel(definition)"
-                :value="definition.semanticKey"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('metrics.widgetConfig.groupBy')">
-            <el-select
-              v-model="widgetConfigForm.groupBy"
-              clearable
-              filterable
-              style="width: 100%"
-              :loading="analyticsPropertiesLoading"
-              :placeholder="t('metrics.widgetConfig.groupByPlaceholder')"
-            >
-              <el-option v-for="item in groupableProperties" :key="item.propertyKey" :value="item.propertyKey" :label="item.displayName[locale === 'zh' ? 'zh-CN' : 'en'] || item.displayName.default || item.propertyKey" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('metrics.widgetConfig.journeyKey')">
-            <el-select
-              v-model="widgetConfigForm.journeyKey"
-              clearable
-              filterable
-              style="width: 100%"
-              :loading="analyticsPropertiesLoading"
-              :placeholder="t('metrics.widgetConfig.journeyKeyPlaceholder')"
-            >
-              <el-option v-for="item in journeyKeyProperties" :key="item.propertyKey" :value="item.propertyKey" :label="item.displayName[locale === 'zh' ? 'zh-CN' : 'en'] || item.displayName.default || item.propertyKey" />
-            </el-select>
-            <div class="form-tip">{{ t('metrics.widgetConfig.journeyKeyTip') }}</div>
-          </el-form-item>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.funnelSteps') }}</div><ChoicePicker :label="t('metrics.widgetConfig.funnelSteps')" v-model="widgetConfigForm.funnelSteps" multiple style="width: 100%" :placeholder="t('metrics.widgetConfig.funnelStepsPlaceholder')" :options="[...(activeSemanticDefinitions).map(definition => ({ value: definition.semanticKey, label: semanticDefinitionLabel(definition) }))]" /></div>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.groupBy') }}</div><ChoicePicker :label="t('metrics.widgetConfig.groupBy')" v-model="widgetConfigForm.groupBy" clearable style="width: 100%" :placeholder="t('metrics.widgetConfig.groupByPlaceholder')" :aria-busy="analyticsPropertiesLoading" :options="[...(groupableProperties).map(item => ({ value: item.propertyKey, label: item.displayName[locale === 'zh' ? 'zh-CN' : 'en'] || item.displayName.default || item.propertyKey }))]" /></div>
+          <div data-slot="field"><div class="field-label inline-flex items-center gap-2">{{ t('metrics.widgetConfig.journeyKey') }}<MetricHelpIcon :content="t('metrics.widgetConfig.journeyKeyTip')" /></div><ChoicePicker :label="t('metrics.widgetConfig.journeyKey')" v-model="widgetConfigForm.journeyKey" clearable style="width: 100%" :placeholder="t('metrics.widgetConfig.journeyKeyPlaceholder')" :aria-busy="analyticsPropertiesLoading" :options="[...(journeyKeyProperties).map(item => ({ value: item.propertyKey, label: item.displayName[locale === 'zh' ? 'zh-CN' : 'en'] || item.displayName.default || item.propertyKey }))]" />
+          </div>
         </template>
 
         <template v-else-if="widgetConfigType === 'core.retention'">
-          <el-form-item :label="t('metrics.widgetConfig.cohortEvent')" required>
-            <el-select
-              v-model="widgetConfigForm.cohortEvent"
-              filterable
-              style="width: 100%"
-              :placeholder="t('metrics.widgetConfig.eventPlaceholder')"
-            >
-              <el-option
-                v-for="definition in activeSemanticDefinitions"
-                :key="definition.semanticKey"
-                :label="semanticDefinitionLabel(definition)"
-                :value="definition.semanticKey"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('metrics.widgetConfig.returnEvent')" required>
-            <el-select
-              v-model="widgetConfigForm.returnEvent"
-              filterable
-              style="width: 100%"
-              :placeholder="t('metrics.widgetConfig.eventPlaceholder')"
-            >
-              <el-option
-                v-for="definition in activeSemanticDefinitions"
-                :key="definition.semanticKey"
-                :label="semanticDefinitionLabel(definition)"
-                :value="definition.semanticKey"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('metrics.widgetConfig.retentionDays')" required>
-            <el-input
-              v-model="widgetConfigForm.retentionDaysText"
-              :placeholder="t('metrics.widgetConfig.retentionDaysPlaceholder')"
-            />
-          </el-form-item>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.cohortEvent') }}</div><ChoicePicker :label="t('metrics.widgetConfig.cohortEvent')" v-model="widgetConfigForm.cohortEvent" style="width: 100%" :placeholder="t('metrics.widgetConfig.eventPlaceholder')" :options="[...(activeSemanticDefinitions).map(definition => ({ value: definition.semanticKey, label: semanticDefinitionLabel(definition) }))]" /></div>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.returnEvent') }}</div><ChoicePicker :label="t('metrics.widgetConfig.returnEvent')" v-model="widgetConfigForm.returnEvent" style="width: 100%" :placeholder="t('metrics.widgetConfig.eventPlaceholder')" :options="[...(activeSemanticDefinitions).map(definition => ({ value: definition.semanticKey, label: semanticDefinitionLabel(definition) }))]" /></div>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.widgetConfig.retentionDays') }}</div><Input :aria-label="t('metrics.widgetConfig.retentionDays')" v-model="widgetConfigForm.retentionDaysText" :placeholder="t('metrics.widgetConfig.retentionDaysPlaceholder')" /></div>
         </template>
-      </el-form>
+      </form>
       <template #footer>
-        <el-button @click="widgetConfigDialogVisible = false">{{ t('buttons.cancel') }}</el-button>
-        <el-button type="primary" @click="confirmConfiguredWidget">
+        <Button @click="widgetConfigDialogVisible = false" type="button" variant="outline" size="default">{{ t('buttons.cancel') }}</Button>
+        <Button @click="confirmConfiguredWidget" type="button" variant="default" size="default">
           {{ widgetConfigTargetId ? t('buttons.save') : t('metrics.addWidget') }}
-        </el-button>
+        </Button>
       </template>
-    </el-dialog>
+    </ModalPanel>
 
     <UserJourneyDrawer
       :model-value="userJourneyVisible"
@@ -676,6 +634,21 @@
 </template>
 
 <script setup lang="ts">
+import { editableWidgetConfig } from '@/features/dashboard/editWidgetConfig'
+import TablePagination from '@/components/TablePagination.vue'
+import ChoicePicker from '@/components/ChoicePicker.vue'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { AlertTitle, AlertDescription, Alert } from '@/components/ui/alert'
+import { NumberField, NumberFieldContent, NumberFieldInput } from '@/components/ui/number-field'
+import ModalPanel from '@/components/ModalPanel.vue'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { EmptyDescription, Empty } from '@/components/ui/empty'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import DataTable from '@/components/DataTable.vue'
+import { TableCell, TableHead } from '@/components/ui/table'
 import { computed, nextTick, onMounted, onUnmounted, reactive, readonly, ref, watch } from 'vue'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -685,9 +658,11 @@ import { useI18n } from '@/i18n'
 import { GridLayout, GridItem } from 'vue3-grid-layout-next'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { toast } from 'vue-sonner'
 import PageHeader from '@/components/PageHeader.vue'
-import MetricsControlBar from '@/components/metrics/MetricsControlBar.vue'
+import DashboardDateControl from '@/components/metrics/DashboardDateControl.vue'
+import DashboardNavigation from '@/components/metrics/DashboardNavigation.vue'
+import DashboardScopedFilters from '@/components/metrics/DashboardScopedFilters.vue'
 import DashboardEditorPanel from '@/components/metrics/DashboardEditorPanel.vue'
 import AppVersionDistribution from '@/components/metrics/AppVersionDistribution.vue'
 import MetricHelpIcon from '@/components/metrics/MetricHelpIcon.vue'
@@ -705,17 +680,15 @@ import { getApiErrorMessage as getErrorMessage } from '@/utils/apiError'
 import { projectIdFromParam, projectRoute } from '@/utils/projectRoutes'
 import {
   cloneDashboardLayout,
-  dashboardSpaceForViewMode,
   dashboardSpacesForProject,
   type DashboardLayoutItem,
   type DashboardSpaceKey,
-  type DashboardViewMode,
 } from '@/features/dashboard/projectDashboardTemplate'
 import {
   dateRangeForDashboardPreset,
   type DashboardDefaultRange,
 } from '@/features/dashboard/dashboardDateRange'
-import { findTopActiveAppVersion } from '@/features/metrics/appVersionDistribution'
+import { findTopActiveAppVersion, newestObservedVersionAdoption } from '@/features/metrics/appVersionDistribution'
 import type { SemanticEventPresentation } from '@/features/metrics/semanticEventPresentation'
 import {
   OVERVIEW_METRIC_CATALOG,
@@ -730,10 +703,12 @@ import {
   withoutLegacyFixedPageSize,
 } from '@/features/dashboard/adaptiveWidgetPageSize'
 import { DASHBOARD_GRID } from '@/features/dashboard/dashboardGridContract'
+import { automaticDashboardLayout, dashboardReadingOrder } from '@/features/dashboard/automaticDashboardLayout'
 import {
   dashboardGridDragOption,
   dashboardGridPreviewStyle,
   dashboardGridResizeOption,
+  dashboardGridOverlaps,
   type DashboardGridPreview,
 } from '@/features/dashboard/dashboardGridInteraction'
 import {
@@ -762,12 +737,7 @@ import {
   type DashboardDefinition,
   type DashboardWidgetDefinition,
 } from '@/api/dashboard'
-import {
-  Close,
-  InfoFilled,
-  Rank,
-  Setting,
-} from '@element-plus/icons-vue'
+import { XIcon, InfoIcon, MoveIcon, SettingsIcon, EllipsisIcon } from '@lucide/vue'
 import {
   getDevices,
   getEvents,
@@ -845,7 +815,9 @@ const routeProjectId = computed(() => {
 })
 
 const refreshing = ref(false)
+const reportLoadErrors = reactive<Record<string, string>>({})
 const analyticsPropertyFiltersRef = ref<{ commit: () => boolean } | null>(null)
+const versionPropertyFiltersRefs = ref<{ commit: () => boolean }[]>([])
 const isLayoutEditable = ref(false)
 const dashboardGridSpacing: [number, number] = [DASHBOARD_GRID.gap, DASHBOARD_GRID.gap]
 const dashboardGridStyle = {
@@ -860,11 +832,71 @@ const dashboardSpaces = computed(() => dashboardSpacesForProject(
   serverDashboards.value,
 ))
 const activeSpace = ref<DashboardSpaceKey>(dashboardSpaces.value[0]!.key)
-const lastAnalysisSpace = ref<DashboardSpaceKey>(dashboardSpaces.value[0]!.key)
 const dashboardLayout = ref<DashboardItem[]>([])
+type PresentationMode = NonNullable<DashboardDefinition['layoutMode']> | 'legacy'
+const layoutMode = ref<PresentationMode>('automatic')
+const automaticLayout = (items = dashboardLayout.value) => automaticDashboardLayout(
+  items,
+  item => metricDefinitionForWidget(item)?.metricType,
+  isDetailWorkspace.value,
+)
+const renderedDashboardItems = computed(() => {
+  if (isLayoutEditable.value) return dashboardLayout.value
+  if (layoutMode.value !== 'automatic') return dashboardReadingOrder(dashboardLayout.value)
+  const range = extensionDateRange.value
+  const items = range && range[0] === range[1]
+    ? dashboardLayout.value.filter(item => widgetTrendInterval(item) !== 'day')
+    : dashboardLayout.value
+  return automaticLayout(items)
+})
+const reportSectionTargetId = (id: string) => `report-widget-${id}`
+const reportSections = computed(() => renderedDashboardItems.value.flatMap(item => {
+  const label = item.config?.sectionLabel
+  if (!label || typeof label !== 'object' || Array.isArray(label)) return []
+  const localized = localizedCounterText(label as Record<string, string>)
+  return localized ? [{ id: item.i, label: localized }] : []
+}))
+const moveToReportSection = (id: string) => {
+  const target = document.getElementById(reportSectionTargetId(id))
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
+}
+const usesSavedCoordinates = computed(() => layoutMode.value !== 'automatic'
+  && !dashboardLayout.value.some(item => dashboardGridOverlaps(item, dashboardLayout.value)))
+const readingCardStyle = (item: DashboardItem) => ({
+  '--dashboard-card-start': item.x + 1,
+  '--dashboard-card-span': item.w,
+  '--dashboard-card-top': item.y + 1,
+  '--dashboard-card-height': item.h,
+})
+const editableCanvasProps = computed(() => ({
+  layout: dashboardLayout.value,
+  colNum: DASHBOARD_GRID.columns,
+  rowHeight: DASHBOARD_GRID.rowHeight,
+  margin: dashboardGridSpacing,
+  containerPadding: dashboardGridSpacing,
+  isDraggable: !dashboardSaving.value,
+  isResizable: !dashboardSaving.value,
+  verticalCompact: false,
+  useCssTransforms: true,
+}))
+const replaceEditedLayout = (layout: DashboardItem[]) => {
+  if (isLayoutEditable.value && !dashboardSaving.value) dashboardLayout.value = layout
+}
+const editableTileProps = (item: DashboardItem) => ({
+  x: item.x, y: item.y, w: item.w, h: item.h, i: item.i,
+  minW: item.minW ?? 1, minH: item.minH ?? 1, maxH: DASHBOARD_GRID.maxItemRows,
+  dragAllowFrom: '.widget-header-bar',
+  dragOption: dashboardGridDragOption,
+  resizeOption: dashboardGridResizeOption,
+})
 const dashboardDefaultRange = ref<DashboardDefaultRange>('7d')
+const dateRangeInitialized = ref(false)
+const scopedFiltersOpen = ref(false)
+const versionFiltersOpen = ref(false)
 const dashboardSaving = ref(false)
 const layoutBeforeEditing = ref<DashboardItem[] | null>(null)
+let layoutModeBeforeEditing: typeof layoutMode.value = 'automatic'
 
 // Filters & Params
 const filters = reactive({
@@ -873,6 +905,7 @@ const filters = reactive({
   granularity: 'day' as MetricsGranularity,
   topEventsLimit: 10,
   eventType: '',
+  eventSchemaSelection: 'all',
   userId: '',
   resolvedActorId: '',
   deviceId: '',
@@ -880,6 +913,7 @@ const filters = reactive({
   apiKey: '',
   isBanned: '',
   propertyFilters: [] as AnalyticsPropertyFilter[],
+  versionPropertyFilters: [] as AnalyticsPropertyFilter[],
 })
 const extensionRefreshToken = ref(0)
 
@@ -888,6 +922,7 @@ type MetricsRequestSnapshot = Readonly<{
   granularity: MetricsGranularity
   topEventsLimit: number
   eventType: string
+  eventSchemaVersion?: number
   userId: string
   resolvedActorId: string
   deviceId: string
@@ -895,6 +930,7 @@ type MetricsRequestSnapshot = Readonly<{
   apiKey: string
   isBanned: string
   propertyFilters: string
+  versionPropertyFilters: string
   eventsPage: number
   devicesPage: number
   sessionsPage: number
@@ -917,6 +953,9 @@ const captureFilterSnapshot = (): AppliedMetricsFilters => ({
   granularity: filters.granularity,
   topEventsLimit: filters.topEventsLimit,
   eventType: filters.eventType,
+  eventSchemaVersion: filters.eventSchemaSelection === 'default'
+    ? defaultEventSchemaVersion.value
+    : filters.eventSchemaSelection === 'all' ? undefined : Number(filters.eventSchemaSelection),
   userId: filters.userId,
   resolvedActorId: filters.resolvedActorId,
   deviceId: filters.deviceId,
@@ -924,6 +963,7 @@ const captureFilterSnapshot = (): AppliedMetricsFilters => ({
   apiKey: filters.apiKey,
   isBanned: filters.isBanned,
   propertyFilters: filters.propertyFilters.length ? JSON.stringify(filters.propertyFilters) : '',
+  versionPropertyFilters: filters.versionPropertyFilters.length ? JSON.stringify(filters.versionPropertyFilters) : '',
 })
 // `filters` is the editable form state; requests only read this committed snapshot.
 // This prevents half-entered filters from triggering competing request batches.
@@ -962,6 +1002,7 @@ const isCurrentProjectContext = (context: ProjectRequestContext) =>
 // Metrics Data Collections
 const overview = ref<MetricsOverview | null>(null)
 const appVersions = ref<AppVersionDistributionData | null>(null)
+const versionAdoption = computed(() => newestObservedVersionAdoption(appVersions.value))
 const appVersionsFailed = ref(false)
 const trends = ref<MetricsTrends | null>(null)
 const topEvents = ref<MetricsTopEvents | null>(null)
@@ -971,6 +1012,16 @@ const topPages = ref<TopPageItem[]>([])
 const topReferrers = ref<TopReferrerItem[]>([])
 const productFunnel = ref<FunnelResponse | null>(null)
 const retention = ref<RetentionResponse | null>(null)
+const legacyRetentionHelp = computed(() => {
+  const result = retention.value
+  const definition = t('metrics.help.retention')
+  if (!result || result.observationComplete) return definition
+  return definition + ' ' + t('metrics.retentionObservationPartial', {
+    cohortEnd: formatTimestamp(result.rangeEnd),
+    observationEnd: formatTimestamp(result.observationEnd),
+    requestedObservationEnd: formatTimestamp(result.requestedObservationEnd),
+  })
+})
 const dashboardAnalyticsConfig = ref<DashboardAnalyticsConfig>({})
 const semanticEventCatalog = ref<EventCatalogEntry[]>([])
 const semanticDefinitions = ref<SemanticDefinition[]>([])
@@ -980,9 +1031,37 @@ const analyticsMetricDefinitions = ref<AnalyticsMetricDefinition[]>([])
 const analyticsMetricDefinitionsLoading = ref(false)
 const trustedSchemaPolicy = ref<TrustedSchemaPolicy | null>(null)
 const trustedSchemaPolicyLoadFailed = ref(false)
+let trustedSchemaPolicyRequest = Promise.resolve()
+let trustedSchemaPolicyGeneration = 0
+const EVENT_SCHEMA_VERSION_KEY = 'event_schema_version'
+const parseEventSchemaVersion = (value: string): number | undefined => {
+  const version = Number(value)
+  return Number.isInteger(version) && version > 0 && version <= 2147483647 && String(version) === value
+    ? version
+    : undefined
+}
+const defaultEventSchemaVersion = computed(() => {
+  const policy = trustedSchemaPolicy.value
+  if (policy?.propertyKey !== EVENT_SCHEMA_VERSION_KEY || policy.trustedValues.length !== 1) return undefined
+  return parseEventSchemaVersion(policy.trustedValues[0]!)
+})
+const missingTrustedEventSchema = ref<number | null>(null)
+const eventSchemaVersions = computed(() => {
+  const property = analyticsProperties.value.find(item => item.propertyKey === EVENT_SCHEMA_VERSION_KEY)
+  const versions = (property?.allowedValues ?? []).flatMap(value => {
+    const version = parseEventSchemaVersion(value)
+    return version === undefined ? [] : [version]
+  })
+  const defaultVersion = defaultEventSchemaVersion.value
+  if (defaultVersion !== undefined) versions.push(defaultVersion)
+  return [...new Set(versions)].sort((a, b) => b - a)
+})
+const historicalEventSchemaVersions = computed(() =>
+  eventSchemaVersions.value.filter(version => version !== defaultEventSchemaVersion.value),
+)
 
 const appliedTrustedScopeValues = computed(() => trustedSchemaScopeValues(
-  appliedFilters.value.propertyFilters,
+  isDetailWorkspace.value ? appliedFilters.value.versionPropertyFilters : appliedFilters.value.propertyFilters,
   trustedSchemaPolicy.value,
 ))
 const hasAppliedTrustedScope = computed(() => appliedTrustedScopeValues.value !== null)
@@ -1025,6 +1104,8 @@ const trustedScopeAlert = computed(() => {
 
 // Paged Results
 const events = reactive<PagedResult<EventRecord>>({ projectId: '', rangeStart: '', rangeEnd: '', page: 1, pageSize: 10, total: 0, items: [] })
+let eventRecordsRequestGeneration = 0
+const pageRequests = { devices: 0, sessions: 0, traffic: 0 }
 const devices = reactive<PagedResult<DeviceRecord>>({ projectId: '', rangeStart: '', rangeEnd: '', page: 1, pageSize: 10, total: 0, items: [] })
 const sessions = reactive<PagedResult<SessionRecord>>({ projectId: '', rangeStart: '', rangeEnd: '', page: 1, pageSize: 10, total: 0, items: [] })
 const traffic = reactive<PagedResult<TrafficMetricRecord>>({ projectId: '', rangeStart: '', rangeEnd: '', page: 1, pageSize: 10, total: 0, items: [] })
@@ -1048,7 +1129,7 @@ const {
     const fallback = kind === 'journey'
       ? t('errors.userJourneyFailed')
       : t('errors.eventPropertiesFailed')
-    ElMessage.error(getErrorMessage(error, fallback))
+    toast.error(getErrorMessage(error, fallback))
   },
 })
 
@@ -1071,14 +1152,15 @@ const widgetConfigForm = reactive({
   counterKeys: [] as string[],
   initialCounterKeys: [] as string[],
   metricKey: '',
+  metricPresentation: 'total',
 })
 const counterOptions = ref<CounterItem[]>([])
 const counterOptionsLoading = ref(false)
 const widgetConfigTarget = computed(() =>
   dashboardLayout.value.find((item) => item.i === widgetConfigTargetId.value),
 )
-const widgetConfigMinWidth = computed(() => widgetConfigTarget.value?.minW || 2)
-const widgetConfigMinHeight = computed(() => widgetConfigTarget.value?.minH || 2)
+const widgetConfigMinWidth = computed(() => widgetConfigTarget.value?.minW ?? 1)
+const widgetConfigMinHeight = computed(() => widgetConfigTarget.value?.minH ?? 1)
 const activeSemanticDefinitions = computed(() => semanticDefinitions.value
   .filter((definition) => definition.isActive)
   .sort((left, right) => left.semanticKey.localeCompare(right.semanticKey)))
@@ -1198,6 +1280,19 @@ const eventPresentation = (eventKey: string): SemanticEventPresentation => {
 const currentEventLegendEvents = computed(() =>
   events.items.map(event => eventPresentation(event.eventType)),
 )
+const eventFilterOptions = computed(() => {
+  const options = new Map<string, { value: string; label: string }>()
+  for (const entry of semanticEventCatalog.value) {
+    const value = entry.mapped && entry.semanticKey ? `semantic:${entry.semanticKey}` : `raw:${entry.rawKey}`
+    if (!options.has(value)) {
+      options.set(value, {
+        value,
+        label: localizedCounterText(eventPresentation(entry.rawKey).displayName ?? null) || entry.rawKey,
+      })
+    }
+  }
+  return [...options.values()].sort((a, b) => a.label.localeCompare(b.label, locale.value))
+})
 const semanticDefinitionLabel = (definition: SemanticDefinition) => {
   const preferred = locale.value === 'zh'
     ? ['zh-CN', 'zh', 'default', 'en']
@@ -1209,7 +1304,7 @@ const semanticDefinitionLabel = (definition: SemanticDefinition) => {
 
 const requireProject = () => {
   if (!filters.projectId) {
-    ElMessage.warning(t('errors.selectProject'))
+    toast.warning(t('errors.selectProject'))
     return false
   }
   return true
@@ -1218,11 +1313,87 @@ const requireProject = () => {
 const activeSpaceDefinition = computed(() =>
   dashboardSpaces.value.find((space) => space.key === activeSpace.value) ?? dashboardSpaces.value[0]!,
 )
+const reportHelp = computed(() => layoutVisible.value && !isLayoutEditable.value
+  ? activeSpaceDefinition.value.description : undefined)
 const isDetailWorkspace = computed(() => activeSpaceDefinition.value.detailFilters)
+const isProjectOverview = computed(() => !isDetailWorkspace.value && activeSpace.value
+  === (serverDashboards.value.find(dashboard => dashboard.isActive && dashboard.isDefault)?.dashboardKey
+    ?? dashboardSpaces.value.find(space => !space.detailFilters)?.key))
+const activeReportTitle = computed(() => {
+  const space = activeSpaceDefinition.value
+  if (space.detailFilters) return t('metrics.viewModes.details')
+  const preferred = locale.value === 'zh' ? ['zh-CN', 'zh', 'default', 'en'] : ['en', 'default', 'zh-CN', 'zh']
+  return space.labelKey ? t(space.labelKey) : preferred.map(key => space.displayName[key]).find(Boolean)
+    || Object.values(space.displayName)[0] || space.key
+})
+const trendGranularities = ['hour', 'day'] as const
+const trafficGranularities = [...trendGranularities, 'week', 'month', 'year'] as const
+const isTrendGranularity = (value: unknown): value is MetricsGranularity =>
+  trendGranularities.some(granularity => granularity === value)
+const isTrafficGranularity = (value: unknown): value is TrafficGranularity =>
+  trafficGranularities.some(granularity => granularity === value)
+const hasTrendCharts = computed(() => dashboardLayout.value.some(item => {
+  const type = resolvedWidgetType(item)
+  const granularity = item.config?.granularity
+  return (type === 'core.trends' && !isTrendGranularity(granularity))
+    || (type === 'core.trafficTrends' && !isTrafficGranularity(granularity))
+}))
+const hasEventFilterCharts = computed(() => !isDetailWorkspace.value && dashboardLayout.value.some(item => {
+  const type = resolvedWidgetType(item)
+  return type !== null && ['core.overview', 'core.trends', 'core.topEvents', 'core.productFunnel', 'core.retention'].includes(type)
+}))
 
-const selectViewMode = (mode: DashboardViewMode) => {
-  const target = dashboardSpaceForViewMode(dashboardSpaces.value, mode, lastAnalysisSpace.value)
-  if (target) activeSpace.value = target.key
+const hasDetailWidget = (types: readonly string[]) => isDetailWorkspace.value
+  && dashboardLayout.value.some(item => types.some(type => isWidgetType(item, type)))
+const hasEventRecords = computed(() => hasDetailWidget(['core.events']))
+const hasUserIdFilter = computed(() => hasDetailWidget(['core.events', 'core.sessions', 'core.traffic']))
+const hasDeviceIdFilter = computed(() => hasDetailWidget(['core.events', 'core.devices', 'core.sessions', 'core.traffic']))
+const hasVersionDistribution = computed(() => hasDetailWidget(['core.devices']))
+const hasScopedFilters = computed(() => hasDeviceIdFilter.value || hasEventFilterCharts.value || hasTrendCharts.value)
+const readAppliedProperties = (serialized: string): AnalyticsPropertyFilter[] => serialized
+  ? JSON.parse(serialized) as AnalyticsPropertyFilter[]
+  : []
+const propertyConditionLabels = (serialized: string) => readAppliedProperties(serialized).map(condition => {
+    const definition = analyticsProperties.value.find(property => property.propertyKey === condition.propertyKey)
+    const name = localizedCounterText(definition?.displayName ?? null) || condition.propertyKey
+    const value = condition.operator === 'EXISTS' ? t('analyticsFilters.exists') : condition.values.join(', ')
+    return t('filters.appliedCondition', { name, value })
+})
+const appliedChartLabels = computed(() => [
+  ...(hasTrendCharts.value && appliedFilters.value.granularity === 'hour' ? [t('filters.hourly')] : []),
+  ...(hasEventFilterCharts.value ? propertyConditionLabels(appliedFilters.value.propertyFilters) : []),
+])
+const appliedVersionLabels = computed(() => propertyConditionLabels(appliedFilters.value.versionPropertyFilters))
+const appliedScopeLabels = computed(() => {
+  if (!isDetailWorkspace.value) return appliedChartLabels.value
+  const snapshot = appliedFilters.value
+  return [
+    hasUserIdFilter.value && snapshot.userId ? t('filters.appliedCondition', { name: t('filters.userId'), value: snapshot.userId }) : '',
+    hasEventRecords.value && snapshot.resolvedActorId ? t('filters.appliedCondition', { name: t('filters.resolvedActorId'), value: snapshot.resolvedActorId }) : '',
+    hasEventRecords.value && snapshot.eventType ? t('filters.appliedCondition', {
+      name: t('tables.eventType'),
+      value: eventFilterOptions.value.find(item => item.value === snapshot.eventType)?.label ?? snapshot.eventType,
+    }) : '',
+    hasDeviceIdFilter.value && snapshot.deviceId ? t('filters.appliedCondition', { name: t('filters.deviceId'), value: snapshot.deviceId }) : '',
+  ].filter(Boolean)
+})
+const restoreScopedDraft = () => {
+  const snapshot = appliedFilters.value
+  filters.granularity = snapshot.granularity
+  filters.userId = snapshot.userId
+  filters.resolvedActorId = snapshot.resolvedActorId
+  filters.deviceId = snapshot.deviceId
+  filters.eventType = snapshot.eventType
+  filters.propertyFilters = readAppliedProperties(snapshot.propertyFilters)
+  filters.versionPropertyFilters = readAppliedProperties(snapshot.versionPropertyFilters)
+}
+const setScopedFiltersOpen = (open: boolean) => {
+  if (open) restoreScopedDraft()
+  scopedFiltersOpen.value = open
+}
+const setVersionFiltersOpen = (open: boolean) => {
+  if (open) restoreScopedDraft()
+  versionFiltersOpen.value = open
 }
 
 const widgetLabelKeys: Record<string, string> = {
@@ -1265,13 +1436,17 @@ const removeWidget = (id: string) => {
 }
 
 const resetToDefaultLayout = () => {
-  dashboardLayout.value = cloneDashboardLayout(activeSpaceDefinition.value.defaultLayout)
+  if (dashboardSaving.value) return
+  layoutMode.value = 'automatic'
+  dashboardLayout.value = automaticLayout()
   void nextTick(handleLayoutUpdated)
 }
 
 const startLayoutEditing = () => {
-  if (isLayoutEditable.value) return
+  if (!layoutVisible.value || isLayoutEditable.value) return
   layoutBeforeEditing.value = JSON.parse(JSON.stringify(dashboardLayout.value))
+  layoutModeBeforeEditing = layoutMode.value
+  if (layoutMode.value === 'automatic') dashboardLayout.value = automaticLayout()
   isLayoutEditable.value = true
 }
 
@@ -1280,20 +1455,26 @@ const clearDashboardGridPreview = () => {
 }
 
 const handleDashboardGridMove = (id: string | number, x: number, y: number) => {
+  if (dashboardSaving.value) return
   const item = dashboardLayout.value.find(candidate => candidate.i === String(id))
   if (!item) return
+  layoutMode.value = 'custom'
   dashboardGridPreview.value = { i: item.i, x, y, w: item.w, h: item.h }
 }
 
 const handleDashboardGridResize = (id: string | number, h: number, w: number) => {
+  if (dashboardSaving.value) return
   const item = dashboardLayout.value.find(candidate => candidate.i === String(id))
   if (!item) return
+  layoutMode.value = 'custom'
   dashboardGridPreview.value = { i: item.i, x: item.x, y: item.y, w, h }
 }
 
 const cancelLayoutEditing = () => {
+  if (dashboardSaving.value) return
   if (layoutBeforeEditing.value) {
     dashboardLayout.value = JSON.parse(JSON.stringify(layoutBeforeEditing.value))
+    layoutMode.value = layoutModeBeforeEditing
     syncAnalyticsConfigFromLayout()
   }
   layoutBeforeEditing.value = null
@@ -1402,12 +1583,13 @@ const resetWidgetConfigForm = () => {
     counterKeys: [],
     initialCounterKeys: [],
     metricKey: '',
+    metricPresentation: 'total',
   })
 }
 
 const prepareOverviewMetricSelection = async (useAvailableDefaults: boolean) => {
   if (!overview.value && filters.projectId) {
-    await loadOverview(beginTargetedRequestContext())
+    await loadOverview()
   }
   if (useAvailableDefaults && widgetConfigType.value === 'core.overview'
     && widgetConfigForm.overviewMetricKeys.length === 0) {
@@ -1432,7 +1614,7 @@ const loadCounterConfigurationOptions = async (selectAllWhenUnconfigured: boolea
   } catch (error) {
     if (filters.projectId === projectId) {
       counterOptions.value = []
-      ElMessage.error(getErrorMessage(error, t('errors.countersFailed')))
+      toast.error(getErrorMessage(error, t('errors.countersFailed')))
     }
   } finally {
     if (filters.projectId === projectId) counterOptionsLoading.value = false
@@ -1486,6 +1668,7 @@ const openWidgetConfig = (item: DashboardItem) => {
     widgetConfigForm.metricKey = typeof item.config?.metricKey === 'string'
       ? item.config.metricKey
       : ''
+    widgetConfigForm.metricPresentation = widgetTrendInterval(item) ?? 'total'
     void loadAnalyticsMetricDefinitions()
   }
   widgetConfigDialogVisible.value = true
@@ -1529,9 +1712,10 @@ const validAnalyticsKey = (value: string, maxLength = 100) => {
 }
 
 const confirmConfiguredWidget = () => {
+  if (dashboardSaving.value) return
   const type = widgetConfigType.value
   if (!type) return
-  const config: Record<string, unknown> = {}
+  const config = editableWidgetConfig(widgetConfigTarget.value?.config, type, widgetConfigForm.metricKey.trim())
   const title = widgetConfigForm.title.trim()
   if (title) config.title = title
 
@@ -1542,7 +1726,7 @@ const confirmConfiguredWidget = () => {
       .filter(isOverviewMetricKey)
     const newlyUnavailable = metricKeys.some(key => !available.has(key) && !initialKeys.has(key))
     if (metricKeys.length < 1 || newlyUnavailable) {
-      ElMessage.warning(t('metrics.widgetConfig.invalidOverviewMetrics'))
+      toast.warning(t('metrics.widgetConfig.invalidOverviewMetrics'))
       return
     }
     config.metricKeys = metricKeys
@@ -1552,26 +1736,26 @@ const confirmConfiguredWidget = () => {
     const keys = [...new Set(widgetConfigForm.counterKeys)]
     const newlyUnavailable = keys.some(key => !existingKeys.has(key) && !initialKeys.has(key))
     if (keys.length < 1 || keys.length > 20 || newlyUnavailable) {
-      ElMessage.warning(t('metrics.widgetConfig.invalidCounterKeys'))
+      toast.warning(t('metrics.widgetConfig.invalidCounterKeys'))
       return
     }
     config.keys = keys
   } else if (type === 'core.productFunnel') {
     const steps = [...new Set(widgetConfigForm.funnelSteps.map((step) => step.trim()).filter(Boolean))]
     if (steps.length < 2 || steps.length > 12 || steps.some((step) => !validAnalyticsKey(step))) {
-      ElMessage.warning(t('metrics.widgetConfig.invalidFunnelSteps'))
+      toast.warning(t('metrics.widgetConfig.invalidFunnelSteps'))
       return
     }
     const groupBy = widgetConfigForm.groupBy.trim()
     if (groupBy && !validAnalyticsKey(groupBy, 80)) {
-      ElMessage.warning(t('metrics.widgetConfig.invalidGroupBy'))
+      toast.warning(t('metrics.widgetConfig.invalidGroupBy'))
       return
     }
     config.steps = steps
     if (groupBy) config.groupBy = groupBy
     const journeyKey = widgetConfigForm.journeyKey.trim()
     if (journeyKey && !validAnalyticsKey(journeyKey, 80)) {
-      ElMessage.warning(t('metrics.widgetConfig.invalidJourneyKey'))
+      toast.warning(t('metrics.widgetConfig.invalidJourneyKey'))
       return
     }
     if (journeyKey) config.journeyKey = journeyKey
@@ -1584,12 +1768,12 @@ const confirmConfiguredWidget = () => {
       .map((value) => Number(value))
     const days = [...new Set(dayValues)].sort((left, right) => left - right)
     if (!validAnalyticsKey(cohortEvent) || !validAnalyticsKey(returnEvent)) {
-      ElMessage.warning(t('metrics.widgetConfig.invalidRetentionEvents'))
+      toast.warning(t('metrics.widgetConfig.invalidRetentionEvents'))
       return
     }
     if (days.length < 1 || days.length > 30
       || days.some((day) => !Number.isInteger(day) || day < 0 || day > 90)) {
-      ElMessage.warning(t('metrics.widgetConfig.invalidRetentionDays'))
+      toast.warning(t('metrics.widgetConfig.invalidRetentionDays'))
       return
     }
     config.cohortEvent = cohortEvent
@@ -1599,37 +1783,50 @@ const confirmConfiguredWidget = () => {
     const metricKey = widgetConfigForm.metricKey.trim()
     if (!validAnalyticsKey(metricKey)
       || !activeAnalyticsMetricDefinitions.value.some(metric => metric.metricKey === metricKey)) {
-      ElMessage.warning(t('metrics.widgetConfig.invalidGovernedMetric'))
+      toast.warning(t('metrics.widgetConfig.invalidGovernedMetric'))
       return
     }
     config.metricKey = metricKey
+    if ((widgetConfigForm.metricPresentation === 'week' || widgetConfigForm.metricPresentation === 'day')
+      && activeAnalyticsMetricDefinitions.value.some(metric => metric.metricKey === metricKey && metric.metricType === 'UNIQUE_ACTORS')) {
+      config.interval = widgetConfigForm.metricPresentation
+    }
   }
 
-  widgetConfigDialogVisible.value = false
   if (widgetConfigTargetId.value) {
     const item = dashboardLayout.value.find((candidate) => candidate.i === widgetConfigTargetId.value)
     if (item) {
-      item.config = config
-      item.w = Math.min(12, Math.max(item.minW || 2, widgetConfigForm.width))
-      item.h = Math.min(40, Math.max(item.minH || 2, widgetConfigForm.height))
-      item.x = Math.min(item.x, 12 - item.w)
+      const w = Math.min(DASHBOARD_GRID.columns, Math.max(widgetConfigMinWidth.value, widgetConfigForm.width))
+      const h = Math.min(DASHBOARD_GRID.maxItemRows, Math.max(widgetConfigMinHeight.value, widgetConfigForm.height))
+      const changed = item.w !== w || item.h !== h
+      const resized = { ...item, w, h, x: Math.min(item.x, DASHBOARD_GRID.columns - w) }
+      if (changed && dashboardGridOverlaps(resized, dashboardLayout.value)) {
+        toast.warning(t('metrics.widgetConfig.sizeOverlap'))
+        return
+      }
+      if (changed) {
+        layoutMode.value = 'custom'
+        dashboardLayout.value = dashboardLayout.value.map(candidate => candidate === item ? { ...resized, config } : candidate)
+      } else {
+        item.config = config
+      }
     }
+    widgetConfigDialogVisible.value = false
     syncAnalyticsConfigFromLayout()
     syncAdaptivePageSizes()
     widgetConfigTargetId.value = ''
     void nextTick(() => refreshAll())
     return
   }
+  widgetConfigDialogVisible.value = false
   appendWidgetType(type, config)
 }
 
 const applyServerDashboard = (dashboard: AdminDashboard) => {
   const widgets = dashboard.definition?.widgets
   if (!Array.isArray(widgets)) return false
+  layoutMode.value = dashboard.definition.layoutMode ?? 'legacy'
   dashboardDefaultRange.value = dashboard.definition.defaultRange ?? '7d'
-  if (!filters.dateRange) {
-    filters.dateRange = dateRangeForDashboardPreset(dashboardDefaultRange.value)
-  }
   dashboardLayout.value = widgets.map((widget) => ({
     i: widget.id,
     type: widget.type,
@@ -1720,25 +1917,21 @@ const loadLayout = async () => {
       const dashboard = serverDashboards.value.find(
         (item) => item.dashboardKey === space && item.isActive,
       )
-      if (dashboard && applyServerDashboard(dashboard)) return
-    } catch (error) {
+      if (dashboard) return applyServerDashboard(dashboard)
+    } catch {
       if (generation !== layoutLoadGeneration
         || filters.projectId !== projectId
         || activeSpace.value !== space) return
-      serverDashboards.value = []
-      dashboardLayout.value = []
-      ElMessage.error(getErrorMessage(error, t('metrics.dashboardLoadFailed')))
-      return
+      return false
     }
   }
   if (generation !== layoutLoadGeneration
     || filters.projectId !== projectId
     || activeSpace.value !== space) return
   dashboardLayout.value = cloneDashboardLayout(spaceDefinition.defaultLayout)
-  if (!filters.dateRange) {
-    filters.dateRange = dateRangeForDashboardPreset(dashboardDefaultRange.value)
-  }
+  layoutMode.value = 'automatic'
   syncAnalyticsConfigFromLayout()
+  return true
 }
 
 const widgetTypeFromId = (id: string) => {
@@ -1821,12 +2014,12 @@ const extensionDisplayName = (extension: DashboardWidgetExtension) => {
 const extensionConfig = (item: DashboardItem): DashboardExtensionConfig =>
   extensionBindingForWidget(item)?.config || emptyExtensionConfig
 const updateExtensionWidgetConfig = (item: DashboardItem, config: unknown) => {
-  if (!isLayoutEditable.value || !dashboardLayout.value.some((candidate) => candidate === item)) return
+  if (!isLayoutEditable.value || dashboardSaving.value || !dashboardLayout.value.some((candidate) => candidate === item)) return
   const extension = extensionForWidget(item)
   if (!extension) return
   const cloned = normalizeDashboardExtensionConfig(extension, config)
   if (!cloned) {
-    ElMessage.warning(t('metrics.extension.invalidConfig'))
+    toast.warning(t('metrics.extension.invalidConfig'))
     return
   }
   item.config = cloned
@@ -1862,7 +2055,11 @@ const getWidgetLabel = (item: DashboardItem) => {
   const type = resolvedWidgetType(item)
   if (type === 'core.governedMetric') {
     const definition = metricDefinitionForWidget(item)
-    if (definition) return localizedMetricName(definition)
+    if (definition) {
+      const name = localizedMetricName(definition)
+      const interval = widgetTrendInterval(item)
+      return interval ? t(interval === 'week' ? 'metrics.governedMetric.weeklyTitle' : 'metrics.governedMetric.dailyTitle', { name }) : name
+    }
   }
   const extension = getDashboardWidgetExtension(type)
   if (extension) return extensionDisplayName(extension)
@@ -1872,6 +2069,18 @@ const getWidgetLabel = (item: DashboardItem) => {
 const metricDefinitionForWidget = (item: DashboardItem) => {
   const metricKey = typeof item.config?.metricKey === 'string' ? item.config.metricKey : ''
   return analyticsMetricDefinitions.value.find(metric => metric.metricKey === metricKey)
+}
+
+const widgetTrendInterval = (item: DashboardItem) => {
+  const interval = item.config?.interval
+  return interval === 'day' || interval === 'week' ? interval : undefined
+}
+
+const isStandaloneSummary = (item: DashboardItem) => {
+  if (widgetTrendInterval(item)) return false
+  if (isLayoutEditable.value || layoutMode.value !== 'automatic' || item.w !== DASHBOARD_GRID.columns) return false
+  const type = metricDefinitionForWidget(item)?.metricType
+  return type === 'EVENT_COUNT' || type === 'UNIQUE_ACTORS'
 }
 
 const metricEmptyDescription = (item: DashboardItem) => {
@@ -1934,18 +2143,21 @@ const toServerDefinition = (): DashboardDefinition | null => {
   }
   return {
     schemaVersion: 2,
+    layoutMode: layoutMode.value === 'legacy' ? undefined : layoutMode.value,
+    topicOrder: serverDashboards.value.find(item => item.dashboardKey === activeSpace.value)?.definition.topicOrder,
     defaultRange: dashboardDefaultRange.value,
     widgets,
   }
 }
 
 const saveServerDashboard = async () => {
-  if (!filters.projectId) return false
+  if (!filters.projectId || !layoutVisible.value || dashboardSaving.value) return false
   const projectId = filters.projectId
   const space = activeSpace.value
+  const generation = workspaceGeneration
   const definition = toServerDefinition()
   if (!definition) {
-    ElMessage.error(t('metrics.dashboardUnsupportedWidget'))
+    toast.error(t('metrics.dashboardUnsupportedWidget'))
     return false
   }
   const existing = serverDashboards.value.find((item) => item.dashboardKey === space)
@@ -1958,19 +2170,21 @@ const saveServerDashboard = async () => {
       schemaVersion: 2,
       definition,
       expectedRevision: existing?.revision ?? 0,
-      isDefault: dashboardSpaces.value[0]?.key === space,
+      isDefault: existing?.isDefault ?? (!serverDashboards.value.some(item => item.isDefault)
+        && dashboardSpaces.value[0]?.key === space),
       isActive: true,
     })
-    if (filters.projectId !== projectId || activeSpace.value !== space) return false
+    if (generation !== workspaceGeneration || filters.projectId !== projectId || activeSpace.value !== space) return false
     const saved = response.data.data
+    applyServerDashboard(saved)
     serverDashboards.value = [
       ...serverDashboards.value.filter((item) => item.dashboardKey !== saved.dashboardKey),
       saved,
     ]
-    ElMessage.success(t('metrics.dashboardSaved'))
+    toast.success(t('metrics.dashboardSaved'))
     return true
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, t('metrics.dashboardSaveFailed')))
+    toast.error(getErrorMessage(error, t('metrics.dashboardSaveFailed')))
     return false
   } finally {
     dashboardSaving.value = false
@@ -1991,8 +2205,13 @@ const formatNumber = (value: number) => numberFormatter.value.format(value)
 
 const formatTimestamp = (value: number | string) => {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString()
+  return Number.isNaN(date.getTime()) ? String(value) : reportTimestampFormatter.value.format(date)
 }
+const reportTimestampFormatter = computed(() => new Intl.DateTimeFormat(
+  locale.value === 'zh' ? 'zh-CN' : 'en-US',
+  { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    timeZone: 'UTC', timeZoneName: 'short' },
+))
 
 const identityScopeLabel = (scope: string | null) => {
   if (scope === 'anonymous') return t('metrics.analyticsIdentity.anonymous')
@@ -2048,14 +2267,6 @@ const overviewItemsForWidget = (item: DashboardItem) => {
       }] : []
     })
 }
-const businessTrendsHelp = computed(() => {
-  const available = new Set(resolveTrendMetricKeys(trends.value?.availableMetricKeys ?? []))
-  return available.has(OVERVIEW_METRIC_KEYS.accountCreated)
-    || available.has(OVERVIEW_METRIC_KEYS.accountRecreated)
-    ? t('metrics.help.trendsWithAccounts')
-    : t('metrics.help.trendsActivityOnly')
-})
-
 const trafficOverviewItems = computed(() => {
   if (!trafficSummary.value) return {}
   const pageViews = trafficSummary.value.pageViews
@@ -2071,12 +2282,12 @@ const trafficOverviewItems = computed(() => {
 
 const productFunnelRows = computed(() => {
   return (productFunnel.value?.groups || []).flatMap(group =>
-    group.steps.map(step => ({
+    group.steps.map((step, index) => ({
       groupKey: group.groupValue || 'all',
       step: step.eventType,
       users: step.users,
-      conversionRate: step.conversionRate,
-      dropOffRate: step.dropOffRate,
+      conversionRate: (group.steps[0]?.users ?? 0) > 0 ? step.conversionRate : null,
+      dropOffRate: (group.steps[index - 1]?.users ?? 0) > 0 ? step.dropOffRate : null,
     }))
   )
 })
@@ -2103,14 +2314,15 @@ const loadOverview = async (context: ProjectRequestContext = captureProjectConte
 
     if (!isCurrentProjectContext(context)) return
     overview.value = overviewRes.data.data
+    delete reportLoadErrors['core.overview']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getAnalyticsQueryErrorMessage(error, t('errors.overviewFailed')))
+    if (isCurrentProjectContext(context)) reportLoadErrors['core.overview'] = getAnalyticsQueryErrorMessage(error, t('errors.overviewFailed'))
   } finally {
     if (isCurrentProjectContext(context)) overviewLoading.value = false
   }
 }
 
-const loadAppVersions = async (context: ProjectRequestContext = captureProjectContext()) => {
+const loadAppVersions = async (context: ProjectRequestContext = captureProjectContext(), versionDistribution = isDetailWorkspace.value) => {
   if (!requireProject()) return
   appVersions.value = null
   appVersionsFailed.value = false
@@ -2118,7 +2330,7 @@ const loadAppVersions = async (context: ProjectRequestContext = captureProjectCo
   try {
     const response = await getAppVersionDistribution(cleanParams({
       projectId: context.projectId,
-      propertyFilters: context.snapshot.propertyFilters,
+      propertyFilters: versionDistribution ? context.snapshot.versionPropertyFilters : undefined,
       ...rangeParams(context.snapshot),
     }))
     if (!isCurrentProjectContext(context)) return
@@ -2126,7 +2338,7 @@ const loadAppVersions = async (context: ProjectRequestContext = captureProjectCo
   } catch (error) {
     if (isCurrentProjectContext(context)) {
       appVersionsFailed.value = true
-      ElMessage.error(getAnalyticsQueryErrorMessage(error, t('errors.appVersionsFailed')))
+      toast.error(getAnalyticsQueryErrorMessage(error, t('errors.appVersionsFailed')))
     }
   } finally {
     if (isCurrentProjectContext(context)) appVersionsLoading.value = false
@@ -2136,7 +2348,7 @@ const loadAppVersions = async (context: ProjectRequestContext = captureProjectCo
 const loadTrends = async (context: ProjectRequestContext = captureProjectContext()) => {
   if (!requireProject()) return
   const configuredGranularity = configForWidget('core.trends').granularity
-  const granularity: MetricsGranularity = configuredGranularity === 'hour' || configuredGranularity === 'day'
+  const granularity: MetricsGranularity = isTrendGranularity(configuredGranularity)
     ? configuredGranularity
     : context.snapshot.granularity
   trendsLoading.value = true
@@ -2149,8 +2361,12 @@ const loadTrends = async (context: ProjectRequestContext = captureProjectContext
     }))
     if (!isCurrentProjectContext(context)) return
     trends.value = res.data.data
+    delete reportLoadErrors['core.trends']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getAnalyticsQueryErrorMessage(error, t('errors.trendsFailed')))
+    if (isCurrentProjectContext(context)) {
+      releaseTrendChart('core.trends', 'chart-business-')
+      reportLoadErrors['core.trends'] = getAnalyticsQueryErrorMessage(error, t('errors.trendsFailed'))
+    }
   } finally {
     if (isCurrentProjectContext(context)) trendsLoading.value = false
   }
@@ -2172,8 +2388,9 @@ const loadTopEvents = async (context: ProjectRequestContext = captureProjectCont
     }))
     if (!isCurrentProjectContext(context)) return
     topEvents.value = res.data.data
+    delete reportLoadErrors['core.topEvents']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getAnalyticsQueryErrorMessage(error, t('errors.topEventsFailed')))
+    if (isCurrentProjectContext(context)) reportLoadErrors['core.topEvents'] = getAnalyticsQueryErrorMessage(error, t('errors.topEventsFailed'))
   } finally {
     if (isCurrentProjectContext(context)) topEventsLoading.value = false
   }
@@ -2192,10 +2409,16 @@ const loadSemanticEventCatalog = async (context: ProjectRequestContext = capture
 
 const loadEvents = async (context: ProjectRequestContext = captureProjectContext()) => {
   if (!requireProject()) return
+  const generation = ++eventRecordsRequestGeneration
+  const isCurrent = () => generation === eventRecordsRequestGeneration && isCurrentProjectScope(context)
   const config = configForWidget('core.events')
   const pageSize = pageSizeForWidget('core.events') ?? events.pageSize
   events.pageSize = pageSize
-  const eventType = typeof config.eventType === 'string' ? config.eventType : context.snapshot.eventType
+  const selection = context.snapshot.eventType
+  const eventType = typeof config.eventType === 'string'
+    ? config.eventType
+    : selection.startsWith('raw:') ? selection.slice('raw:'.length) : undefined
+  const semanticEvent = !eventType && selection.startsWith('semantic:') ? selection.slice('semantic:'.length) : undefined
   eventsLoading.value = true
   try {
     const res = await getEvents(buildEventRecordQuery({
@@ -2203,67 +2426,78 @@ const loadEvents = async (context: ProjectRequestContext = captureProjectContext
       page: context.snapshot.eventsPage,
       pageSize,
       eventType,
+      semanticEvent,
+      eventSchemaVersion: context.snapshot.eventSchemaVersion,
       userId: context.snapshot.userId,
       resolvedActorId: context.snapshot.resolvedActorId,
       deviceId: context.snapshot.deviceId,
       ...rangeParams(context.snapshot),
     }))
-    if (!isCurrentProjectContext(context)) return
+    if (!isCurrent()) return
     Object.assign(events, res.data.data)
+    delete reportLoadErrors['core.events']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getErrorMessage(error, t('errors.eventsFailed')))
+    if (isCurrent()) reportLoadErrors['core.events'] = getErrorMessage(error, t('errors.eventsFailed'))
   } finally {
-    if (isCurrentProjectContext(context)) eventsLoading.value = false
+    if (isCurrent()) eventsLoading.value = false
   }
 }
 
 const loadDevices = async (context: ProjectRequestContext = captureProjectContext()) => {
   if (!requireProject()) return
+  const generation = ++pageRequests.devices
+  const isCurrent = () => generation === pageRequests.devices && isCurrentProjectContext(context)
   const pageSize = pageSizeForWidget('core.devices') ?? devices.pageSize
   devices.pageSize = pageSize
   devicesLoading.value = true
   try {
     const res = await getDevices(cleanParams({ projectId: context.projectId, page: context.snapshot.devicesPage, pageSize, deviceId: context.snapshot.deviceId, apiKey: context.snapshot.apiKey, isBanned: context.snapshot.isBanned === '' ? undefined : context.snapshot.isBanned === 'true', ...rangeParams(context.snapshot) }))
-    if (!isCurrentProjectContext(context)) return
+    if (!isCurrent()) return
     Object.assign(devices, res.data.data)
+    delete reportLoadErrors['core.devices']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getErrorMessage(error, t('errors.devicesFailed')))
+    if (isCurrent()) reportLoadErrors['core.devices'] = getErrorMessage(error, t('errors.devicesFailed'))
   } finally {
-    if (isCurrentProjectContext(context)) devicesLoading.value = false
+    if (isCurrent()) devicesLoading.value = false
   }
 }
 
 const loadSessions = async (context: ProjectRequestContext = captureProjectContext()) => {
   if (!requireProject()) return
+  const generation = ++pageRequests.sessions
+  const isCurrent = () => generation === pageRequests.sessions && isCurrentProjectContext(context)
   const pageSize = pageSizeForWidget('core.sessions') ?? sessions.pageSize
   sessions.pageSize = pageSize
   sessionsLoading.value = true
   try {
     const res = await getSessions(cleanParams({ projectId: context.projectId, page: context.snapshot.sessionsPage, pageSize, sessionId: context.snapshot.sessionId, userId: context.snapshot.userId, deviceId: context.snapshot.deviceId, ...rangeParams(context.snapshot) }))
-    if (!isCurrentProjectContext(context)) return
+    if (!isCurrent()) return
     Object.assign(sessions, res.data.data)
+    delete reportLoadErrors['core.sessions']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getErrorMessage(error, t('errors.sessionsFailed')))
+    if (isCurrent()) reportLoadErrors['core.sessions'] = getErrorMessage(error, t('errors.sessionsFailed'))
   } finally {
-    if (isCurrentProjectContext(context)) sessionsLoading.value = false
+    if (isCurrent()) sessionsLoading.value = false
   }
 }
 
 const loadTrafficTrends = async (context: ProjectRequestContext = captureProjectContext()) => {
   if (!requireProject()) return
   const configuredGranularity = configForWidget('core.trafficTrends').granularity
-  const allowedGranularities: TrafficGranularity[] = ['hour', 'day', 'week', 'month', 'year']
-  const granularity: TrafficGranularity = typeof configuredGranularity === 'string'
-    && allowedGranularities.includes(configuredGranularity as TrafficGranularity)
-    ? configuredGranularity as TrafficGranularity
+  const granularity: TrafficGranularity = isTrafficGranularity(configuredGranularity)
+    ? configuredGranularity
     : context.snapshot.granularity
   trafficTrendsLoading.value = true
   try {
     const res = await getTrafficTrends(cleanParams({ projectId: context.projectId, granularity, ...rangeParams(context.snapshot) }))
     if (!isCurrentProjectContext(context)) return
     trafficTrends.value = res.data.data
+    delete reportLoadErrors['core.trafficTrends']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getErrorMessage(error, t('errors.trafficTrendsFailed')))
+    if (isCurrentProjectContext(context)) {
+      releaseTrendChart('core.trafficTrends', 'chart-traffic-')
+      reportLoadErrors['core.trafficTrends'] = getErrorMessage(error, t('errors.trafficTrendsFailed'))
+    }
   } finally {
     if (isCurrentProjectContext(context)) trafficTrendsLoading.value = false
   }
@@ -2276,8 +2510,9 @@ const loadTrafficSummary = async (context: ProjectRequestContext = captureProjec
     const res = await getTrafficSummary(cleanParams({ projectId: context.projectId, ...rangeParams(context.snapshot) }))
     if (!isCurrentProjectContext(context)) return
     trafficSummary.value = res.data.data
+    delete reportLoadErrors['core.trafficOverview']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getErrorMessage(error, t('errors.trafficSummaryFailed')))
+    if (isCurrentProjectContext(context)) reportLoadErrors['core.trafficOverview'] = getErrorMessage(error, t('errors.trafficSummaryFailed'))
   } finally {
     if (isCurrentProjectContext(context)) trafficSummaryLoading.value = false
   }
@@ -2292,8 +2527,9 @@ const loadTopPages = async (context: ProjectRequestContext = captureProjectConte
     const res = await getTopPages(cleanParams({ projectId: context.projectId, limit, ...rangeParams(context.snapshot) }))
     if (!isCurrentProjectContext(context)) return
     topPages.value = res.data.data.items
+    delete reportLoadErrors['core.topPages']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getErrorMessage(error, t('errors.topPagesFailed')))
+    if (isCurrentProjectContext(context)) reportLoadErrors['core.topPages'] = getErrorMessage(error, t('errors.topPagesFailed'))
   } finally {
     if (isCurrentProjectContext(context)) topPagesLoading.value = false
   }
@@ -2308,8 +2544,9 @@ const loadTopReferrers = async (context: ProjectRequestContext = captureProjectC
     const res = await getTopReferrers(cleanParams({ projectId: context.projectId, limit, ...rangeParams(context.snapshot) }))
     if (!isCurrentProjectContext(context)) return
     topReferrers.value = res.data.data.items
+    delete reportLoadErrors['core.topReferrers']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getErrorMessage(error, t('errors.topReferrersFailed')))
+    if (isCurrentProjectContext(context)) reportLoadErrors['core.topReferrers'] = getErrorMessage(error, t('errors.topReferrersFailed'))
   } finally {
     if (isCurrentProjectContext(context)) topReferrersLoading.value = false
   }
@@ -2317,17 +2554,20 @@ const loadTopReferrers = async (context: ProjectRequestContext = captureProjectC
 
 const loadTraffic = async (context: ProjectRequestContext = captureProjectContext()) => {
   if (!requireProject()) return
+  const generation = ++pageRequests.traffic
+  const isCurrent = () => generation === pageRequests.traffic && isCurrentProjectContext(context)
   const pageSize = pageSizeForWidget('core.traffic') ?? traffic.pageSize
   traffic.pageSize = pageSize
   trafficLoading.value = true
   try {
     const res = await getTrafficMetrics(cleanParams({ projectId: context.projectId, page: context.snapshot.trafficPage, pageSize, userId: context.snapshot.userId, deviceId: context.snapshot.deviceId, sessionId: context.snapshot.sessionId, ...rangeParams(context.snapshot) }))
-    if (!isCurrentProjectContext(context)) return
+    if (!isCurrent()) return
     Object.assign(traffic, res.data.data)
+    delete reportLoadErrors['core.traffic']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getErrorMessage(error, t('errors.trafficFailed')))
+    if (isCurrent()) reportLoadErrors['core.traffic'] = getErrorMessage(error, t('errors.trafficFailed'))
   } finally {
-    if (isCurrentProjectContext(context)) trafficLoading.value = false
+    if (isCurrent()) trafficLoading.value = false
   }
 }
 
@@ -2355,8 +2595,9 @@ const loadProductFunnel = async (context: ProjectRequestContext = captureProject
     }))
     if (!isCurrentProjectContext(context)) return
     productFunnel.value = res.data.data
+    delete reportLoadErrors['core.productFunnel']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getAnalyticsQueryErrorMessage(error, t('errors.productFunnelFailed')))
+    if (isCurrentProjectContext(context)) reportLoadErrors['core.productFunnel'] = getAnalyticsQueryErrorMessage(error, t('errors.productFunnelFailed'))
   } finally {
     if (isCurrentProjectContext(context)) productFunnelLoading.value = false
   }
@@ -2382,8 +2623,9 @@ const loadRetention = async (context: ProjectRequestContext = captureProjectCont
     }))
     if (!isCurrentProjectContext(context)) return
     retention.value = res.data.data
+    delete reportLoadErrors['core.retention']
   } catch (error) {
-    if (isCurrentProjectContext(context)) ElMessage.error(getAnalyticsQueryErrorMessage(error, t('errors.retentionFailed')))
+    if (isCurrentProjectContext(context)) reportLoadErrors['core.retention'] = getAnalyticsQueryErrorMessage(error, t('errors.retentionFailed'))
   } finally {
     if (isCurrentProjectContext(context)) retentionLoading.value = false
   }
@@ -2435,13 +2677,15 @@ const loadTrustedSchemaPolicy = async (projectId: string, generation: number) =>
   if (!projectId) return
   try {
     const response = await getTrustedSchemaPolicy(projectId)
-    if (generation !== workspaceGeneration || projectId !== filters.projectId) return
+    if (generation !== trustedSchemaPolicyGeneration || projectId !== filters.projectId) return
     trustedSchemaPolicy.value = response.data.data
     filters.propertyFilters = response.data.data ? [trustedSchemaFilter(response.data.data)] : []
+    filters.eventSchemaSelection = defaultEventSchemaVersion.value ? 'default' : 'all'
   } catch {
-    if (generation !== workspaceGeneration || projectId !== filters.projectId) return
+    if (generation !== trustedSchemaPolicyGeneration || projectId !== filters.projectId) return
     trustedSchemaPolicyLoadFailed.value = true
     filters.propertyFilters = []
+    filters.versionPropertyFilters = []
   }
 }
 
@@ -2449,38 +2693,60 @@ const resetPages = () => {
   events.page = 1; devices.page = 1; sessions.page = 1; traffic.page = 1
 }
 
-const beginTargetedRequestContext = () => {
-  metricsRequestGeneration += 1
-  clearLoadingStates()
-  return captureProjectContext()
-}
-
 const handleEventsPageChange = (page: number) => {
   events.page = page
-  void loadEvents(beginTargetedRequestContext())
+  void loadEvents()
 }
 const handleDevicesPageChange = (page: number) => {
   devices.page = page
-  void loadDevices(beginTargetedRequestContext())
+  void loadDevices()
 }
 const handleSessionsPageChange = (page: number) => {
   sessions.page = page
-  void loadSessions(beginTargetedRequestContext())
+  void loadSessions()
 }
 const handleTrafficPageChange = (page: number) => {
   traffic.page = page
-  void loadTraffic(beginTargetedRequestContext())
+  void loadTraffic()
 }
 
-const applyFilters = async () => {
-  if (!requireProject()) return
-  if (analyticsPropertyFiltersRef.value?.commit() === false) return
+const applyFilters = async (scope: 'records' | 'charts' | 'versions') => {
+  if (!layoutVisible.value || refreshing.value || isLayoutEditable.value || !requireProject()) return
+  if (scope === 'charts' && analyticsPropertyFiltersRef.value?.commit() === false) return
+  if (scope === 'versions' && versionPropertyFiltersRefs.value[0]?.commit() === false) return
+  const draft = captureFilterSnapshot()
+  appliedFilters.value = {
+    ...appliedFilters.value,
+    ...(scope === 'charts' ? { granularity: draft.granularity, propertyFilters: draft.propertyFilters }
+      : scope === 'versions' ? { versionPropertyFilters: draft.versionPropertyFilters }
+        : { userId: draft.userId, resolvedActorId: draft.resolvedActorId, deviceId: draft.deviceId, eventType: draft.eventType }),
+  }
   resetPages()
-  commitFilterSnapshot()
+  scopedFiltersOpen.value = false
+  versionFiltersOpen.value = false
   await refreshAll()
 }
 
-const refreshAll = async () => {
+const applyDashboardDate = async (range: string[] | null) => {
+  if (!layoutVisible.value || refreshing.value || isLayoutEditable.value || !requireProject()) return
+  filters.dateRange = range
+  appliedFilters.value = { ...appliedFilters.value, dateRange: range ? [...range] : null }
+  resetPages()
+  await refreshAll()
+}
+
+const applyEventRecordVersion = () => {
+  events.page = 1
+  events.items = []
+  events.total = 0
+  appliedFilters.value = {
+    ...appliedFilters.value,
+    eventSchemaVersion: captureFilterSnapshot().eventSchemaVersion,
+  }
+  void loadEvents()
+}
+
+const refreshAll = async ({ loadMetricDefinitions = false } = {}) => {
   if (!requireProject()) return
   extensionRefreshToken.value += 1
   const context = beginRefreshContext()
@@ -2488,19 +2754,23 @@ const refreshAll = async () => {
   refreshing.value = true
   try {
     const loadPromises: Promise<void>[] = []
+    missingTrustedEventSchema.value = null
+    if (!isDetailWorkspace.value && widgetTypes.includes('core.governedMetric') && defaultEventSchemaVersion.value !== undefined) {
+      loadPromises.push(inspectTrustedEventCoverage(context, defaultEventSchemaVersion.value))
+    }
     if (widgetTypes.some((type) => type === 'core.topEvents' || type === 'core.events')) {
       loadPromises.push(loadSemanticEventCatalog(context))
     }
     if (widgetTypes.some((type) => type === 'core.productFunnel' || type === 'core.retention' || type === 'core.governedMetric')) {
       loadPromises.push(loadSemanticDefinitions())
     }
-    if (widgetTypes.includes('core.productFunnel') || widgetTypes.includes('core.events')) {
+    if (hasEventFilterCharts.value || hasVersionDistribution.value || widgetTypes.includes('core.events')) {
       loadPromises.push(loadAnalyticsProperties())
     }
-    if (widgetTypes.includes('core.governedMetric')) {
+    if (loadMetricDefinitions && widgetTypes.includes('core.governedMetric')) {
       loadPromises.push(loadAnalyticsMetricDefinitions())
     }
-    if (widgetTypes.some((type) => type === 'core.overview' || type === 'core.devices')) {
+    if (isProjectOverview.value || widgetTypes.some((type) => type === 'core.overview' || type === 'core.devices')) {
       loadPromises.push(loadAppVersions(context))
     }
     for (const type of widgetTypes) {
@@ -2524,8 +2794,33 @@ const refreshAll = async () => {
   }
 }
 
+const inspectTrustedEventCoverage = async (context: ProjectRequestContext, version: number) => {
+  try {
+    const response = await getEvents({
+      projectId: context.projectId, page: 1, pageSize: 1,
+      eventSchemaVersion: version, ...rangeParams(context.snapshot),
+    })
+    if (isCurrentProjectContext(context) && response.data.data) {
+      missingTrustedEventSchema.value = response.data.data.total === 0 ? version : null
+    }
+  } catch {
+    // 查询失败不能当成该日期没有统计数据。
+  }
+}
+
 const chartInstances: Record<string, ECharts> = {}
 let resizeObserver: ResizeObserver | null = null
+
+const releaseTrendChart = (type: string, prefix: string) => {
+  const widget = dashboardLayout.value.find(item => isWidgetType(item, type))
+  if (!widget) return
+  const id = prefix + widget.i
+  const chart = chartInstances[id]
+  if (!chart) return
+  resizeObserver?.unobserve(chart.getDom())
+  chart.dispose()
+  delete chartInstances[id]
+}
 
 const initChart = (id: string, theme: string = 'light') => {
   const el = document.getElementById(id)
@@ -2564,7 +2859,7 @@ const handleLayoutUpdated = () => {
   handleResize()
   const changedTypes = syncAdaptivePageSizes()
   if (!filters.projectId || changedTypes.length === 0) return
-  const context = beginTargetedRequestContext()
+  const context = captureProjectContext()
   for (const type of changedTypes) {
     if (!dashboardLayout.value.some((item) => resolvedWidgetType(item) === type)) continue
     if (type === 'core.events') void loadEvents(context)
@@ -2585,13 +2880,14 @@ const formatTrendAxisLabel = (value: string, granularity: TrafficGranularity) =>
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
+      timeZone: 'UTC',
     })
   }
   if (granularity === 'month') {
-    return date.toLocaleDateString(displayLocale, { year: 'numeric', month: '2-digit' })
+    return date.toLocaleDateString(displayLocale, { year: 'numeric', month: '2-digit', timeZone: 'UTC' })
   }
-  if (granularity === 'year') return String(date.getFullYear())
-  return date.toLocaleDateString(displayLocale)
+  if (granularity === 'year') return String(date.getUTCFullYear())
+  return date.toLocaleDateString(displayLocale, { timeZone: 'UTC' })
 }
 
 const updateBusinessTrendsChart = () => {
@@ -2713,13 +3009,13 @@ const updateTrafficTrendsChart = () => {
 
 
 const layoutVisible = ref(false)
+const layoutLoadFailed = ref(false)
 
 const clearLoadingStates = () => {
   overviewLoading.value = false
   appVersionsLoading.value = false
   trendsLoading.value = false
   topEventsLoading.value = false
-  eventsLoading.value = false
   devicesLoading.value = false
   sessionsLoading.value = false
   trafficLoading.value = false
@@ -2781,8 +3077,16 @@ const disposeWorkspaceCharts = () => {
   }
 }
 
+watch(isLayoutEditable, () => {
+  disposeWorkspaceCharts()
+  updateBusinessTrendsChart()
+  updateTrafficTrendsChart()
+}, { flush: 'post' })
+
 const resetProjectDetailFilters = () => {
+  dateRangeInitialized.value = false
   filters.dateRange = null
+  filters.granularity = 'day'
   filters.userId = ''
   filters.resolvedActorId = ''
   filters.deviceId = ''
@@ -2790,7 +3094,9 @@ const resetProjectDetailFilters = () => {
   filters.apiKey = ''
   filters.isBanned = ''
   filters.eventType = ''
+  filters.eventSchemaSelection = 'all'
   filters.propertyFilters = []
+  filters.versionPropertyFilters = []
 }
 
 const activateWorkspace = async (projectChanged: boolean) => {
@@ -2801,16 +3107,23 @@ const activateWorkspace = async (projectChanged: boolean) => {
   const space = activeSpace.value
 
   layoutVisible.value = false
+  for (const type of Object.keys(reportLoadErrors)) delete reportLoadErrors[type]
+  scopedFiltersOpen.value = false
+  versionFiltersOpen.value = false
+  layoutLoadFailed.value = false
   isLayoutEditable.value = false
   layoutBeforeEditing.value = null
   dashboardLayout.value = []
+  eventsLoading.value = false
   clearLoadingStates()
   disposeWorkspaceCharts()
   if (projectChanged) {
     serverDashboards.value = []
     clearProjectScopedState()
-    await loadTrustedSchemaPolicy(projectId, generation)
+    trustedSchemaPolicyRequest = loadTrustedSchemaPolicy(projectId, ++trustedSchemaPolicyGeneration)
   }
+  await trustedSchemaPolicyRequest
+  if (generation !== workspaceGeneration || projectId !== filters.projectId) return
 
   if (projectId && routeProjectId.value !== projectId) {
     await router.replace(projectRoute(projectId, 'dashboard'))
@@ -2820,17 +3133,32 @@ const activateWorkspace = async (projectChanged: boolean) => {
     || space !== activeSpace.value) return
 
   await nextTick()
-  await loadLayout()
+  const loaded = await loadLayout()
   if (generation !== workspaceGeneration
     || projectId !== filters.projectId
     || space !== activeSpace.value) return
-
+  if (!loaded) {
+    layoutLoadFailed.value = true
+    return
+  }
+  const needsLayoutDefinitions = layoutMode.value === 'automatic' && dashboardLayout.value.some(item => isWidgetType(item, 'core.governedMetric'))
+  if (needsLayoutDefinitions) {
+    await loadAnalyticsMetricDefinitions()
+    if (generation !== workspaceGeneration || projectId !== filters.projectId || space !== activeSpace.value) return
+  }
+  if (dateRangeInitialized.value) {
+    restoreScopedDraft()
+  } else {
+    const projectRange = serverDashboards.value.find(dashboard => dashboard.isActive && dashboard.isDefault)?.definition.defaultRange ?? '7d'
+    filters.dateRange = dateRangeForDashboardPreset(projectRange) ?? dateRangeForDashboardPreset('7d')
+  }
   resetPages()
   syncAdaptivePageSizes()
   commitFilterSnapshot()
+  dateRangeInitialized.value = true
   layoutVisible.value = true
   await nextTick()
-  if (projectId) await refreshAll()
+  if (projectId) await refreshAll({ loadMetricDefinitions: !needsLayoutDefinitions })
   if (generation !== workspaceGeneration
     || projectId !== filters.projectId
     || space !== activeSpace.value) return
@@ -2841,8 +3169,6 @@ const activateWorkspace = async (projectChanged: boolean) => {
 }
 
 watch(activeSpace, () => {
-  const selected = dashboardSpaces.value.find((space) => space.key === activeSpace.value)
-  if (selected && !selected.detailFilters) lastAnalysisSpace.value = selected.key
   if (suppressNextSpaceActivation) {
     suppressNextSpaceActivation = false
     return
@@ -2892,7 +3218,7 @@ onMounted(async () => {
     filters.projectId = selectedProjectId.value
     alignActiveSpaceToAvailableSpaces()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
+    toast.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
   }
   // Let the project watcher consume the bootstrapping change before enabling it.
   // This keeps the initial page load to one workspace activation and one request batch.
@@ -2902,6 +3228,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  trustedSchemaPolicyGeneration += 1
+  projectContextGeneration += 1
   window.removeEventListener('resize', handleResize)
   disposeWorkspaceCharts()
 })
@@ -2909,50 +3237,58 @@ onUnmounted(() => {
 
 <style scoped>
 .admin-container {
+  display: grid;
+  grid-template-columns: 10.5rem minmax(0, 1fr);
+  gap: 24px;
   max-width: 1400px;
   margin: 0 auto;
-  color: #1d1d1f;
+  color: var(--foreground);
 }
-
-.trusted-scope-summary {
-  display: flex;
-  width: fit-content;
-  align-items: center;
-  gap: 6px;
-  margin: -8px 0 12px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.4;
+.dashboard-report { min-width: 0; }
+.metrics-page-header { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 16px; }
+.report-version { margin-bottom: 12px; }
+.report-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+.report-context { display: flex; gap: 6px; align-items: center; color: var(--muted-foreground); font-size: .8125rem; margin-bottom: 8px; }
+.report-sections { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.scoped-filter-warning { flex-basis: 100%; }
+.report-refresh-note { margin: 6px 0; color: var(--muted-foreground); font-size: 12px; }
+.applied-scope { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.applied-scope li { max-width: 100%; overflow-wrap: anywhere; border-radius: var(--radius); background: var(--muted); padding: 4px 8px; color: var(--muted-foreground); font-size: 12px; }
+@media (max-width: 1100px) {
+  .admin-container { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 8px; }
+  .dashboard-report { display: contents; }
+  .dashboard-report > :not(.metrics-page-header) { grid-column: 1 / -1; min-width: 0; }
+  .metrics-page-header { justify-content: flex-end; max-width: min(54vw, 23rem); margin-bottom: 0; }
+  .metrics-page-header :deep(.page-title) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .metrics-page-header :deep(.metric-help-icon) { display: none; }
+  .metrics-page-header :deep(.page-actions) { flex-wrap: nowrap; justify-content: flex-end; min-width: 0; }
+  .metrics-page-header :deep(.page-actions > button:first-child) { flex-shrink: 1; min-width: 0; height: auto; min-height: 2rem; }
+  .report-version { margin-bottom: 0; }
 }
-.trusted-scope-indicator {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--el-color-success);
+@media (max-width: 480px) {
+  .metrics-page-header:has(:deep([data-custom-range])) { grid-column: 1 / -1; max-width: 100%; }
 }
-.trusted-analysis-scope { margin: -8px 0 18px; }
 
 .widget-size-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
-.widget-size-fields :deep(.el-input-number) { width: 100%; }
+.widget-size-fields :deep([data-slot=number-field]) { width: 100%; }
 
 .workspace-area {
   width: 100%;
   min-height: calc(100vh - 300px);
-  padding: 10px;
-  background: transparent;
-  border-radius: 12px;
-  border: 1px solid transparent;
   display: block;
   box-sizing: border-box;
 }
 .workspace-area.is-editing {
-  background: #f5f5f7;
-  border-color: rgba(0, 0, 0, 0.1);
+  isolation: isolate;
+  overflow-x: auto;
+  padding: 10px;
+  background: var(--muted);
+  border-radius: 12px;
+  border: 1px solid var(--border);
   -webkit-user-select: none;
   user-select: none;
 }
@@ -2967,7 +3303,66 @@ onUnmounted(() => {
   transition: all 0.3s ease;
 }
 
+.dashboard-grid-reading {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+.dashboard-grid-reading > .grid-item-card {
+  grid-column: var(--dashboard-card-start) / span var(--dashboard-card-span);
+  min-width: 0;
+  background: var(--card);
+  border-color: var(--border);
+  border-radius: var(--radius);
+}
+.dashboard-grid-reading.dashboard-grid-custom {
+  grid-auto-rows: 30px;
+  gap: 10px;
+  align-items: stretch;
+}
+.dashboard-grid-custom > .grid-item-card {
+  grid-row: var(--dashboard-card-top) / span var(--dashboard-card-height);
+  min-height: 0;
+}
+.dashboard-grid-reading.dashboard-grid-custom .widget-inner {
+  overflow: auto;
+  min-height: 0;
+}
+.dashboard-grid-reading .widget-inner {
+  overflow: visible;
+  min-width: 0;
+  background: transparent;
+}
+.dashboard-grid-reading .widget-content {
+  height: auto;
+}
+.dashboard-grid-reading > .standalone-summary {
+  justify-self: start;
+  max-width: 100%;
+}
+.standalone-summary :deep(.governed-metric) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 16px;
+}
+.standalone-summary :deep(.metric-header) {
+  margin-bottom: 0;
+}
+@media (max-width: 720px) {
+  .dashboard-grid-reading > .grid-item-card {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .dashboard-grid-reading.dashboard-grid-custom {
+    grid-auto-rows: auto;
+  }
+}
+
 .workspace-area.is-editing .dashboard-grid {
+  min-width: 760px;
   background-image: radial-gradient(
     circle,
     rgba(0, 113, 227, 0.28) 1px,
@@ -2994,8 +3389,9 @@ onUnmounted(() => {
 }
 
 .grid-item-card {
+  scroll-margin-top: 6rem;
   box-sizing: border-box;
-  background: white;
+  background: var(--card);
   border-radius: 10px;
   border: 1px solid rgba(0, 0, 0, 0.1);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -3008,7 +3404,11 @@ onUnmounted(() => {
   border-color: #0071e3;
   box-shadow: 0 0 0 1px rgba(0, 113, 227, 0.14), 0 4px 16px rgba(0, 0, 0, 0.08);
   z-index: 100;
-  touch-action: none;
+  transition: none;
+}
+
+.grid-item-card.is-editing.vue-grid-item.no-touch {
+  touch-action: auto;
 }
 
 :deep(.vue-resizable-handle) {
@@ -3045,7 +3445,7 @@ onUnmounted(() => {
 .widget-header-bar {
   min-height: 34px;
   box-sizing: border-box;
-  background: #f5f5f7;
+  background: var(--muted);
   padding: 5px 9px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.08);
   display: flex;
@@ -3068,7 +3468,7 @@ onUnmounted(() => {
   min-width: 24px;
   justify-content: center;
   cursor: grab;
-  color: #6e6e73;
+  color: var(--muted-foreground);
   display: flex;
   align-items: center;
 }
@@ -3078,13 +3478,7 @@ onUnmounted(() => {
   flex: 1;
   font-size: 12px;
   font-weight: 600;
-  color: #1d1d1f;
-}
-
-.widget-resize-hint {
-  color: #86868b;
-  font-size: 11px;
-  white-space: nowrap;
+  color: var(--foreground);
 }
 
 .widget-inner {
@@ -3092,7 +3486,7 @@ onUnmounted(() => {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 16px;
-  background: white;
+  background: var(--card);
   display: flex;
   flex-direction: column;
 }
@@ -3102,6 +3496,16 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+
+.event-record-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.event-record-version {
+  width: 148px;
 }
 
 .widget-header {
@@ -3114,16 +3518,9 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.retention-observation-note {
-  margin: 0 0 8px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
 .table-header-help {
   margin-left: 5px;
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   cursor: help;
   vertical-align: middle;
 }
@@ -3137,7 +3534,7 @@ onUnmounted(() => {
 
 .analytics-identity-cell code {
   overflow: hidden;
-  color: var(--el-text-color-primary);
+  color: var(--foreground);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3172,13 +3569,6 @@ onUnmounted(() => {
   justify-content: center;
 }
 
-.form-tip {
-  margin-top: 6px;
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
 /* Overview Widget Styling */
 .overview-grid-compact {
   display: grid;
@@ -3210,13 +3600,13 @@ onUnmounted(() => {
   justify-content: center;
   gap: 5px;
   font-size: 12px;
-  color: #909399;
+  color: var(--muted-foreground);
   margin-bottom: 4px;
 }
 
 .mini-value {
   font-size: 18px;
   font-weight: 600;
-  color: #303133;
+  color: var(--foreground);
 }
 </style>

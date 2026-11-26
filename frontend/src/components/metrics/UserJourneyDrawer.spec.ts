@@ -1,17 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import {
-  ElAlert,
-  ElButton,
-  ElDrawer,
-  ElEmpty,
-  ElIcon,
-  ElPopover,
-  ElTag,
-  ElTimeline,
-  ElTimelineItem,
-} from 'element-plus'
 import UserJourneyDrawer from './UserJourneyDrawer.vue'
 import { setLocale } from '@/i18n'
 import type { EventJourney, EventRecord } from '@/api/metrics'
@@ -95,20 +84,6 @@ describe('UserJourneyDrawer', () => {
           displayName: { 'zh-CN': eventKey === 'content_started' ? '开始创作' : '云账号登录成功' },
         }),
       },
-      global: {
-        components: {
-          ElAlert,
-          ElButton,
-          ElDrawer,
-          ElEmpty,
-          ElIcon,
-          ElPopover,
-          ElTag,
-          ElTimeline,
-          ElTimelineItem,
-        },
-        directives: { loading: () => {} },
-      },
     })
 
     await nextTick()
@@ -142,7 +117,8 @@ describe('UserJourneyDrawer', () => {
     expect(document.body.textContent).not.toContain('"entry_point": "editor"')
     expect(document.body.textContent).toContain('展开全部详情')
 
-    const dayOption = document.querySelector<HTMLInputElement>('input[type="radio"][value="day"]')
+    const dayOption = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+      .find(option => option.parentElement?.textContent?.includes('前后 12 小时'))
     expect(dayOption).not.toBeNull()
     dayOption?.click()
     await nextTick()

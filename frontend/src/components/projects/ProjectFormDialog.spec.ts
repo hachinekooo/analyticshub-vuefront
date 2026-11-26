@@ -5,20 +5,6 @@ import ProjectFormDialog from './ProjectFormDialog.vue'
 import { setLocale } from '@/i18n'
 import type { Project } from '@/api/admin'
 
-const SlotStub = defineComponent({ template: '<div><slot /></div>' })
-const DialogStub = defineComponent({
-  props: ['modelValue'],
-  template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>',
-})
-const ButtonStub = defineComponent({
-  emits: ['click'],
-  template: '<button type="button" @click="$emit(\'click\')"><slot /></button>',
-})
-const AlertStub = defineComponent({
-  props: ['title'],
-  template: '<div class="alert-stub">{{ title }}</div>',
-})
-
 const project: Project = {
   id: 7,
   projectId: 'sample_app',
@@ -38,16 +24,10 @@ const mountDialog = () => mount(ProjectFormDialog, {
   props: { modelValue: true, project, saving: false },
   global: {
     stubs: {
-      ElDialog: DialogStub,
-      ElButton: ButtonStub,
-      ElForm: SlotStub,
-      ElFormItem: SlotStub,
-      ElRow: SlotStub,
-      ElCol: SlotStub,
-      ElInput: true,
-      ElInputNumber: true,
-      ElSwitch: true,
-      ElAlert: AlertStub,
+      ModalPanel: defineComponent({
+        props: ['open'],
+        template: '<div v-if="open"><slot/><slot name="footer"/></div>',
+      }),
     },
   },
 })
@@ -89,7 +69,7 @@ describe('ProjectFormDialog', () => {
 
     expect(wrapper.text()).toContain('APP + 官网（组合分析）')
     expect(wrapper.text()).toContain('同一个 Project 同时接收 APP 产品事件与官网访问流量')
-    expect(wrapper.text()).toContain('模板只决定工作台可用组件和默认布局')
+    expect(wrapper.get('h3 button').attributes('aria-label')).toContain('模板只决定工作台可用组件和默认布局')
     expect(wrapper.text()).toContain('切换模板不会迁移或删除数据')
     expect(wrapper.text()).toContain('不会覆盖已保存布局')
   })

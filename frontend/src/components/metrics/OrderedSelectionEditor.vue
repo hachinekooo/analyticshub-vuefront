@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ChoicePicker from '@/components/ChoicePicker.vue'
+import { Button } from '@/components/ui/button'
 import { computed } from 'vue'
 
 export type OrderedSelectionOption = {
@@ -46,28 +48,7 @@ const move = (index: number, offset: -1 | 1) => {
 
 <template>
   <div class="ordered-selection-editor">
-    <el-select
-      v-model="selection"
-      multiple
-      filterable
-      clearable
-      :loading="loading"
-      style="width: 100%"
-      :placeholder="placeholder"
-    >
-      <el-option
-        v-for="option in options"
-        :key="option.key"
-        :label="option.label"
-        :value="option.key"
-        :disabled="option.disabled"
-      >
-        <div class="selection-option">
-          <span>{{ option.label }}</span>
-          <small v-if="option.disabledReason">{{ option.disabledReason }}</small>
-        </div>
-      </el-option>
-    </el-select>
+    <ChoicePicker v-model="selection" multiple clearable style="width: 100%" :placeholder="placeholder" :aria-busy="loading" :options="[...(options).map(option => ({ value: option.key, label: option.label, disabled: option.disabled }))]" />
 
     <div v-if="selectedOptions.length" class="selected-order">
       <article
@@ -85,20 +66,8 @@ const move = (index: number, offset: -1 | 1) => {
           <small v-if="option.description">{{ option.description }}</small>
         </div>
         <div class="order-actions">
-          <el-button
-            size="small"
-            text
-            :disabled="index === 0"
-            :aria-label="moveUpLabel"
-            @click="move(index, -1)"
-          >↑</el-button>
-          <el-button
-            size="small"
-            text
-            :disabled="index === selectedOptions.length - 1"
-            :aria-label="moveDownLabel"
-            @click="move(index, 1)"
-          >↓</el-button>
+          <Button :aria-label="moveUpLabel" @click="move(index, -1)" :disabled="Boolean(index === 0)" type="button" variant="ghost" size="sm">↑</Button>
+          <Button :aria-label="moveDownLabel" @click="move(index, 1)" :disabled="Boolean(index === selectedOptions.length - 1)" type="button" variant="ghost" size="sm">↓</Button>
         </div>
       </article>
     </div>
@@ -113,25 +82,25 @@ const move = (index: number, offset: -1 | 1) => {
 .order-actions,
 .selection-heading { display: flex; align-items: center; }
 .selection-option { justify-content: space-between; gap: 16px; }
-.selection-option small { color: var(--el-text-color-placeholder); }
-.selected-order { margin-top: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; }
+.selection-option small { color: var(--muted-foreground); }
+.selected-order { margin-top: 10px; border: 1px solid var(--border); border-radius: 10px; }
 .selected-order article { min-height: 46px; justify-content: space-between; gap: 12px; padding: 7px 10px; }
-.selected-order article + article { border-top: 1px solid var(--el-border-color-lighter); }
-.selected-order article.is-unavailable { background: var(--el-color-warning-light-9); }
+.selected-order article + article { border-top: 1px solid var(--border); }
+.selected-order article.is-unavailable { background: var(--color-warning-light-9); }
 .selection-heading { flex-wrap: wrap; gap: 6px; }
 .selection-status {
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--el-color-warning-light-8);
-  color: var(--el-color-warning-dark-2);
+  background: var(--color-warning-light-8);
+  color: var(--color-warning-dark-2);
   font-size: 10px;
   font-weight: 600;
 }
 .selected-order strong,
 .selected-order small { display: block; }
-.selected-order strong { color: var(--el-text-color-primary); font-size: 13px; }
-.selected-order small { margin-top: 2px; color: var(--el-text-color-secondary); font-size: 11px; }
+.selected-order strong { color: var(--foreground); font-size: 13px; }
+.selected-order small { margin-top: 2px; color: var(--muted-foreground); font-size: 11px; }
 .order-actions { flex: 0 0 auto; }
-.order-actions :deep(.el-button) { margin: 0; font-size: 16px; }
-.selection-empty { margin: 10px 0 0; color: var(--el-text-color-secondary); font-size: 12px; }
+.order-actions :deep([data-slot=button]) { margin: 0; font-size: 16px; }
+.selection-empty { margin: 10px 0 0; color: var(--muted-foreground); font-size: 12px; }
 </style>

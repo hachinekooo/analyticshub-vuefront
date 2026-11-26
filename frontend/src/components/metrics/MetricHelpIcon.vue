@@ -1,22 +1,15 @@
 <template>
-  <el-tooltip
-    :content="content"
-    placement="top"
-    :show-after="250"
-    popper-class="metric-help-tooltip"
-  >
-    <el-icon
-      class="metric-help-icon"
-      :aria-label="content"
-      tabindex="0"
-    >
-      <InfoFilled />
-    </el-icon>
-  </el-tooltip>
+  <Popover><PopoverTrigger as-child>
+    <button type="button" class="metric-help-icon" :aria-label="content" data-slot="icon">
+      <InfoIcon aria-hidden="true" />
+    </button>
+  </PopoverTrigger><PopoverContent class="metric-help-popover" side="top">{{ content }}</PopoverContent></Popover>
 </template>
 
 <script setup lang="ts">
-import { InfoFilled } from '@element-plus/icons-vue'
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+
+import { InfoIcon } from '@lucide/vue'
 
 defineProps<{
   content: string
@@ -26,19 +19,25 @@ defineProps<{
 <style scoped>
 .metric-help-icon {
   flex: 0 0 auto;
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 14px;
-  cursor: help;
-  outline: none;
+  cursor: pointer;
 }
 
 .metric-help-icon:hover,
 .metric-help-icon:focus-visible {
-  color: var(--el-color-primary);
+  color: var(--primary);
 }
 
-:global(.metric-help-tooltip) {
-  max-width: min(360px, calc(100vw - 32px));
+.metric-help-icon:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+:global(.metric-help-popover) {
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
   line-height: 1.55;
 }
 </style>

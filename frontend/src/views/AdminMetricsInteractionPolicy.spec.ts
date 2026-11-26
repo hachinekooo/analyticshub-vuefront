@@ -2,24 +2,31 @@ import { describe, expect, it } from 'vitest'
 import source from './AdminMetrics.vue?raw'
 
 describe('AdminMetrics layout-editing interaction policy', () => {
+  it('does not let an unready workspace overwrite its server definition', () => {
+    expect(source).toContain(':disabled="!layoutVisible || dashboardSaving"')
+    expect(source).toContain('if (!layoutVisible.value || isLayoutEditable.value) return')
+    expect(source).toContain('if (!filters.projectId || !layoutVisible.value || dashboardSaving.value) return false')
+    expect(source).toMatch(/const loaded = await loadLayout\(\)[\s\S]*?if \(!loaded\) \{[\s\S]*?return[\s\S]*?layoutVisible\.value = true/)
+  })
+
   it('moves cards only from their title bar and suppresses text selection only while editing', () => {
-    expect(source).toContain('drag-allow-from=".widget-header-bar"')
+    expect(source).toContain("dragAllowFrom: '.widget-header-bar'")
 
     expect(source).toMatch(/\.workspace-area\.is-editing\s*\{[^}]*user-select:\s*none/s)
     expect(source).not.toMatch(/\.workspace-area\s*\{[^}]*user-select:\s*none/s)
   })
 
   it('shows grid anchors and a distinct snapped destination only while editing', () => {
-    expect(source).toContain(':col-num="DASHBOARD_GRID.columns"')
-    expect(source).toContain(':row-height="DASHBOARD_GRID.rowHeight"')
+    expect(source).toContain('colNum: DASHBOARD_GRID.columns')
+    expect(source).toContain('rowHeight: DASHBOARD_GRID.rowHeight')
     expect(source).toMatch(/\.workspace-area\.is-editing \.dashboard-grid\s*\{[^}]*background-image:/s)
     expect(source).toMatch(/\.workspace-area\.is-editing :deep\(\.vue-grid-placeholder\)\s*\{[^}]*display:\s*none/s)
     expect(source).toMatch(/\.dashboard-grid-drop-preview\s*\{[^}]*border:\s*2px dashed/s)
   })
 
   it('uses the same discrete interaction options for the card and destination preview', () => {
-    expect(source).toContain(':drag-option="dashboardGridDragOption"')
-    expect(source).toContain(':resize-option="dashboardGridResizeOption"')
+    expect(source).toContain('dragOption: dashboardGridDragOption')
+    expect(source).toContain('resizeOption: dashboardGridResizeOption')
     expect(source).toContain('@move="handleDashboardGridMove"')
     expect(source).toContain('@moved="clearDashboardGridPreview"')
     expect(source).toContain('@resize="handleDashboardGridResize"')
@@ -33,33 +40,56 @@ describe('AdminMetrics layout-editing interaction policy', () => {
     expect(source).toContain('layoutVisible && dashboardLayout.length === 0')
     expect(source).toContain("t('metrics.emptyWorkspace')")
     expect(source).toContain("t('metrics.emptyWorkspaceAction')")
-    expect(source).toContain('@click="startLayoutEditing"')
+    expect(source).toContain('v-if="!isLayoutEditable" @click="startLayoutEditing"')
   })
 
   it('clears project-scoped property filters and uses the committed snapshot for all supported views', () => {
     expect(source).toContain('filters.propertyFilters = []')
-    expect(source.match(/propertyFilters: context\.snapshot\.propertyFilters/g)?.length).toBeGreaterThanOrEqual(6)
+    expect(source.match(/propertyFilters: context\.snapshot\.propertyFilters/g)?.length).toBeGreaterThanOrEqual(5)
+    expect(source).toContain('versionDistribution ? context.snapshot.versionPropertyFilters : undefined')
+    expect(source).not.toContain('filters.versionPropertyFilters = response.data.data')
+    expect(source).toMatch(/getAppVersionDistribution\(cleanParams\(\{[\s\S]*?\.\.\.rangeParams\(context\.snapshot\)/)
+    expect(source).toContain('newestObservedVersionAdoption(appVersions.value)')
+    expect(source).toContain('<AppVersionDistribution :distribution="appVersions"')
+    expect(source).not.toContain('loadRecentAppVersions')
   })
 
   it('defaults governed projects to their trusted schema scope and labels diagnostic fallback', () => {
-    expect(source).toContain('await loadTrustedSchemaPolicy(projectId, generation)')
+    expect(source).toContain('loadTrustedSchemaPolicy(projectId, ++trustedSchemaPolicyGeneration)')
+    expect(source).toContain('await trustedSchemaPolicyRequest')
     expect(source).toContain('filters.propertyFilters = response.data.data ? [trustedSchemaFilter(response.data.data)] : []')
     expect(source).toContain("t('analyticsFilters.diagnosticScopeTitle')")
     expect(source).toContain("t('analyticsFilters.trustedScopeLoadFailedTitle')")
   })
 
-  it('keeps the healthy trusted scope compact without weakening diagnostic warnings', () => {
-    expect(source).toContain("trustedScopeAlert.type === 'success'")
-    expect(source).toContain("t('analyticsFilters.trustedScopeCompact'")
+  it('isolates event record requests from pagination in other widgets', () => {
+    expect(source).toContain('generation === eventRecordsRequestGeneration && isCurrentProjectScope(context)')
+    expect(source.match(/const clearLoadingStates = \(\) => \{([^}]*)\}/s)?.[1]).not.toContain('eventsLoading')
+    expect(source).toMatch(/const applyEventRecordVersion = \(\) => \{[\s\S]*?events\.items = \[\][\s\S]*?void loadEvents\(\)/)
+  })
+
+  it('shows scope warnings only where event filters affect the current charts', () => {
+    expect(source).toContain('v-if="hasEventFilterCharts && trustedScopeAlert.type === \'warning\'"')
     expect(source).not.toContain("key: trustedSchemaPolicy?.propertyKey")
-    expect(source).toContain('class="trusted-scope-summary"')
-    expect(source).toMatch(/<el-alert\s+v-else-if="!isDetailWorkspace"/s)
+    expect(source).not.toContain('class="trusted-scope-summary"')
+  })
+
+  it('applies dates without committing any unreleased scoped-filter edits', () => {
+    const dateHandler = source.split('const applyDashboardDate =')[1]?.split('const applyEventRecordVersion =')[0]
+    expect(dateHandler).toContain('{ ...appliedFilters.value, dateRange: range ? [...range] : null }')
+    expect(dateHandler).not.toContain('commitFilterSnapshot')
+    expect(dateHandler).not.toContain('analyticsPropertyFiltersRef')
+  })
+
+  it('commits a project snapshot before marking the date initialized', () => {
+    const activation = source.split('const activateWorkspace =')[1]?.split('watch(activeSpace')[0]
+    expect(activation).toMatch(/await loadAnalyticsMetricDefinitions\(\)[\s\S]*commitFilterSnapshot\(\)\s+dateRangeInitialized\.value = true/)
   })
 
   it('loads registered properties before the first product-funnel configuration', () => {
     expect(source.match(/Promise\.all\(\[loadSemanticDefinitions\(\), loadAnalyticsProperties\(\)\]\)/g)?.length)
       .toBeGreaterThanOrEqual(2)
-    expect(source).toContain(':loading="analyticsPropertiesLoading"')
+    expect(source).toContain(':aria-busy="analyticsPropertiesLoading"')
   })
 
   it('localizes bounded-query recovery errors instead of exposing backend copy', () => {

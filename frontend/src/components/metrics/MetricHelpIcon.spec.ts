@@ -8,15 +8,15 @@ describe('MetricHelpIcon', () => {
       props: { content: 'Explains what this metric means.' },
       global: {
         stubs: {
-          ElTooltip: { template: '<div><slot /></div>' },
-          ElIcon: { template: '<span v-bind="$attrs"><slot /></span>' },
-          InfoFilled: true,
+          Popover: { template: '<div><slot /></div>' },
+          PopoverTrigger: { template: '<div><slot /></div>' },
         },
       },
     })
 
     const icon = wrapper.find('.metric-help-icon')
     expect(icon.attributes('aria-label')).toBe('Explains what this metric means.')
-    expect(icon.attributes('tabindex')).toBe('0')
+    expect(icon.element.tagName).toBe('BUTTON')
+    expect(icon.attributes('type')).toBe('button')
   })
 })

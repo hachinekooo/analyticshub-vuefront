@@ -10,24 +10,15 @@
           }) }}
         </p>
       </div>
-      <el-tooltip :content="t('metrics.appVersions.measurementHelp')" placement="top">
-        <el-icon
-          class="version-help"
-          :aria-label="t('metrics.appVersions.measurementHelp')"
-          tabindex="0"
-        >
-          <InfoFilled />
-        </el-icon>
-      </el-tooltip>
+      <Tooltip><TooltipTrigger as-child>
+        <span class="version-help" :aria-label="t('metrics.appVersions.measurementHelp')" tabindex="0" data-slot="icon">
+          <InfoIcon />
+        </span>
+      </TooltipTrigger><TooltipContent class="max-w-xs whitespace-normal">{{ t('metrics.appVersions.measurementHelp') }}</TooltipContent></Tooltip>
     </div>
 
-    <el-alert
-      v-if="failed"
-      type="error"
-      :title="t('metrics.appVersions.loadFailed')"
-      :closable="false"
-      show-icon
-    />
+    <Alert v-if="failed" variant="destructive"><AlertTitle>{{ t('metrics.appVersions.loadFailed') }}</AlertTitle></Alert>
+    <p v-else-if="loading" class="text-sm text-muted-foreground">{{ t('status.loading') }}</p>
     <div v-else-if="distribution?.items.length" class="version-table-scroll">
       <table class="version-table">
         <thead>
@@ -62,19 +53,23 @@
         </tbody>
       </table>
     </div>
-    <el-empty v-else :description="t('metrics.appVersions.noData')" :image-size="52" />
+    <Empty v-else><EmptyDescription>{{ t('metrics.appVersions.noData') }}</EmptyDescription></Empty>
   </section>
 </template>
 
 <script setup lang="ts">
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { AlertTitle, Alert } from '@/components/ui/alert'
+import { EmptyDescription, Empty } from '@/components/ui/empty'
 import { computed } from 'vue'
-import { InfoFilled } from '@element-plus/icons-vue'
+import { InfoIcon } from '@lucide/vue'
 import { useI18n } from '@/i18n'
 import type { AppVersionDistribution } from '@/api/metrics'
 
 defineProps<{
   distribution: AppVersionDistribution | null
   failed?: boolean
+  loading?: boolean
 }>()
 
 const { t, locale } = useI18n()
@@ -93,7 +88,7 @@ const toPercentage = (value: number) => Math.min(100, Math.max(0, value * 100))
 .version-distribution {
   margin-bottom: 16px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--border);
 }
 
 .version-heading {
@@ -106,18 +101,18 @@ const toPercentage = (value: number) => Math.min(100, Math.max(0, value * 100))
 
 .version-heading h3 {
   margin: 0;
-  color: var(--el-text-color-primary);
+  color: var(--foreground);
   font-size: 14px;
 }
 
 .version-summary {
   margin: 4px 0 0;
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 
 .version-help {
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   cursor: help;
 }
 
@@ -136,19 +131,19 @@ const toPercentage = (value: number) => Math.min(100, Math.max(0, value * 100))
   width: 100%;
   min-width: 430px;
   border-collapse: collapse;
-  color: var(--el-text-color-regular);
+  color: var(--foreground);
   font-size: 12px;
 }
 
 .version-table th,
 .version-table td {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--border);
   text-align: left;
 }
 
 .version-table th {
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-weight: 500;
 }
 
@@ -161,18 +156,18 @@ const toPercentage = (value: number) => Math.min(100, Math.max(0, value * 100))
   height: 7px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--el-fill-color);
+  background: var(--fill-color);
 }
 
 .version-meter span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--el-color-primary);
+  background: var(--primary);
 }
 
 .version-share span {
-  color: var(--el-text-color-regular);
+  color: var(--foreground);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }

@@ -6,7 +6,7 @@ describe('AnalysisConfiguration safety policy', () => {
     expect(source).toContain('getSemanticDefinitions(requestedProjectId)')
     expect(source).toContain('getTrustedSchemaPolicy(requestedProjectId)')
     expect(source).toContain('getAnalysisPacks(requestedProjectId)')
-    expect(source).toContain(':disabled="!activeSemanticKeys.length"')
+    expect(source).toMatch(/:disabled="(?:Boolean\()?!activeSemanticKeys\.length/)
     expect(source).not.toContain("'product.started'")
     expect(source).not.toContain("'product.completed'")
   })
@@ -47,7 +47,7 @@ describe('AnalysisConfiguration safety policy', () => {
 
   it('requires an explicit second request before a pack can deactivate omitted definitions', () => {
     expect(source).toContain("getApiErrorCode(error) !== 'ANALYSIS_PACK_DEACTIVATION_CONFIRMATION_REQUIRED'")
-    expect(source).toContain('await ElMessageBox.confirm(')
+    expect(source).toContain('await confirmAction(')
     expect(source).toContain('removedPropertyKeys')
     expect(source).toContain('removedMetricKeys')
     expect(source).toContain('removesTrustedSchemaPolicy')
@@ -72,7 +72,7 @@ describe('AnalysisConfiguration safety policy', () => {
     expect(source).toContain("aggregation: 'EVENT_COUNT'")
     expect(source).toContain("missingValuePolicy: 'INCLUDE'")
     expect(source).toContain("unit: numericProperty?.propertyKey.endsWith('_ms') ? 'MILLISECONDS' : 'NUMBER'")
-    expect(source).toContain('v-for="type in metricTypeOptions"')
+    expect(source).toMatch(/metricTypeOptions\)?\.map/)
     expect(source).toContain("t('analysisConfig.metrics.breakdownSummary'")
     expect(source).toContain("t('analysisConfig.metrics.numericSummary'")
   })

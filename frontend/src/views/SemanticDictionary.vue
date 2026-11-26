@@ -1,66 +1,81 @@
 <template>
   <div class="admin-container">
-    <PageHeader :title="t('semantics.title')" :subtitle="t('semantics.subtitle')">
+    <PageHeader :title="t('semantics.title')">
       <template #actions>
-        <el-button type="primary" :disabled="!projectId" @click="openCreateDialog">
-          <el-icon class="el-icon--left"><Plus /></el-icon>
+        <Button @click="openCreateDialog" :disabled="Boolean(!projectId)" type="button" variant="default" size="default">
+          <span data-slot="icon"><Plus /></span>
           {{ t('semantics.actions.create') }}
-        </el-button>
+        </Button>
       </template>
     </PageHeader>
 
     <div class="content-card toolbar">
-      <el-input
-        v-model="searchText"
-        clearable
-        :placeholder="t('semantics.searchPlaceholder')"
-        class="dictionary-search"
-      >
-        <template #prefix><el-icon><Search /></el-icon></template>
-      </el-input>
+      <Input v-model="searchText" :placeholder="t('semantics.searchPlaceholder')" class="dictionary-search" />
       <div class="summary-tags">
-        <el-tag type="info" effect="plain">
+        <Badge variant="outline">
           {{ t('semantics.summary.definitions', { count: definitions.length }) }}
-        </el-tag>
-        <el-tag effect="plain">{{ t('semantics.summary.raw', { count: catalog.length }) }}</el-tag>
-        <el-tag type="success" effect="plain">
+        </Badge>
+        <Badge variant="outline">{{ t('semantics.summary.raw', { count: catalog.length }) }}</Badge>
+        <Badge variant="outline">
           {{ t('semantics.summary.mapped', { count: mappedCount }) }}
-        </el-tag>
-        <el-tag :type="unmappedCount > 0 ? 'warning' : 'info'" effect="plain">
+        </Badge>
+        <Badge :variant="unmappedCount > 0 ? 'secondary' : 'outline'">
           {{ t('semantics.summary.unmapped', { count: unmappedCount }) }}
-        </el-tag>
+        </Badge>
       </div>
-      <el-badge :value="unmappedCount" :show-zero="false">
-        <el-button plain @click="catalogVisible = !catalogVisible">
+      <div class="flex flex-wrap items-center gap-2">
+        <Button @click="catalogVisible = !catalogVisible" type="button" variant="outline" size="default">
           {{ catalogVisible ? t('semantics.actions.hideCatalog') : t('semantics.actions.showCatalog') }}
-        </el-button>
-      </el-badge>
-      <el-button :aria-label="t('buttons.refresh')" :loading="loading" circle plain @click="refreshAll">
-        <el-icon><Refresh /></el-icon>
-      </el-button>
+        </Button>
+      </div>
+      <Button :aria-label="t('buttons.refresh')" @click="refreshAll" :aria-busy="loading" :disabled="Boolean(loading)" type="button" variant="outline" size="icon-sm">
+        <span data-slot="icon"><Refresh /></span>
+      </Button>
     </div>
 
-    <div v-loading="loading">
+    <div :aria-busy="Boolean(loading)">
       <div class="content-card definitions-card">
         <div class="section-header">
           <div>
             <h2>{{ t('semantics.definitions.title') }}</h2>
-            <p>{{ t('semantics.definitions.help') }}</p>
           </div>
         </div>
-        <el-table :data="filteredDefinitions" size="small" max-height="620">
-          <el-table-column type="expand" width="46">
-            <template #default="{ row }">
-              <div class="definition-alias-detail">
+        <DataTable :rows="filteredDefinitions" :column-count="8" :max-height="620">
+          <template #header>
+            <TableHead style="min-width: 180px">{{ t('semantics.fields.meaning') }}</TableHead>
+            <TableHead style="min-width: 220px">{{ t('semantics.fields.semanticKey') }}</TableHead>
+            <TableHead style="min-width: 90px">{{ t('semantics.fields.origin') }}</TableHead>
+            <TableHead style="min-width: 110px">{{ t('semantics.fields.category') }}</TableHead>
+            <TableHead style="min-width: 150px">{{ t('semantics.fields.aliases') }}</TableHead>
+            <TableHead style="min-width: 90px">{{ t('tables.status') }}</TableHead>
+            <TableHead class="table-row-actions" style="min-width: 130px">{{ t('buttons.actions') }}</TableHead>
+          </template>
+          <template #row="{ row }">
+            <TableCell><div class="primary-cell">{{ localizedName(row.displayName) }}</div></TableCell>
+            <TableCell><code>{{ row.semanticKey }}</code></TableCell>
+            <TableCell><Badge :variant="row.origin === 'OFFICIAL' ? 'secondary' : 'outline'">
+                {{ row.origin === 'OFFICIAL' ? t('semantics.origin.official') : t('semantics.origin.custom') }}
+              </Badge></TableCell>
+            <TableCell>{{ row.category || '-' }}</TableCell>
+            <TableCell><Badge variant="outline">
+                {{ t('semantics.definitions.aliasCount', { count: row.aliases.length }) }}
+              </Badge></TableCell>
+            <TableCell><Badge :variant="row.isActive ? 'secondary' : 'outline'">
+                {{ row.isActive ? t('status.active') : t('status.inactive') }}
+              </Badge></TableCell>
+            <TableCell class="table-row-actions"><Button @click="openEditDialog(row)" type="button" variant="ghost" size="sm">
+                {{ t('buttons.edit') }}
+              </Button>
+              <Button v-if="row.origin === 'CUSTOM'" @click="removeDefinition(row)" type="button" variant="destructive" size="sm">
+                {{ t('buttons.delete') }}
+              </Button></TableCell>
+          </template>
+          <template #details="{ row }">
+            <div class="definition-alias-detail">
                 <div class="alias-detail-heading">
                   <strong>{{ t('semantics.fields.aliases') }}</strong>
-                  <span>{{ t('semantics.mappingGuide.description') }}</span>
                 </div>
-                <el-empty
-                  v-if="row.aliases.length === 0"
-                  :description="t('semantics.definitions.noAliases')"
-                  :image-size="42"
-                />
+                <Empty v-if="row.aliases.length === 0"><EmptyDescription>{{ t('semantics.definitions.noAliases') }}</EmptyDescription></Empty>
                 <div v-else class="alias-detail-list">
                   <div v-for="alias in row.aliases" :key="alias" class="alias-detail-row">
                     <code>{{ alias }}</code>
@@ -69,190 +84,99 @@
                   </div>
                 </div>
               </div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('semantics.fields.meaning')" min-width="180">
-            <template #default="{ row }">
-              <div class="primary-cell">{{ localizedName(row.displayName) }}</div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('semantics.fields.semanticKey')" min-width="220" show-overflow-tooltip>
-            <template #default="{ row }">
-              <code>{{ row.semanticKey }}</code>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('semantics.fields.origin')" width="90">
-            <template #default="{ row }">
-              <el-tag size="small" effect="plain" :type="row.origin === 'OFFICIAL' ? 'primary' : 'info'">
-                {{ row.origin === 'OFFICIAL' ? t('semantics.origin.official') : t('semantics.origin.custom') }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="category" :label="t('semantics.fields.category')" min-width="110">
-            <template #default="{ row }">{{ row.category || '-' }}</template>
-          </el-table-column>
-          <el-table-column :label="t('semantics.fields.aliases')" min-width="150">
-            <template #default="{ row }">
-              <el-tag size="small" effect="plain">
-                {{ t('semantics.definitions.aliasCount', { count: row.aliases.length }) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('tables.status')" width="90">
-            <template #default="{ row }">
-              <el-tag :type="row.isActive ? 'success' : 'info'" size="small">
-                {{ row.isActive ? t('status.active') : t('status.inactive') }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('buttons.actions')" width="130" fixed="right">
-            <template #default="{ row }">
-              <el-button size="small" link type="primary" @click="openEditDialog(row)">
-                {{ t('buttons.edit') }}
-              </el-button>
-              <el-button
-                v-if="row.origin === 'CUSTOM'"
-                size="small"
-                link
-                type="danger"
-                @click="removeDefinition(row)"
-              >
-                {{ t('buttons.delete') }}
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+          </template>
+        </DataTable>
       </div>
 
-      <el-collapse-transition>
-        <div v-show="catalogVisible" class="content-card catalog-panel">
+      <div v-show="catalogVisible" class="content-card catalog-panel">
           <div class="section-header catalog-header">
             <div>
               <h2>{{ t('semantics.catalog.title') }}</h2>
               <p>{{ t('semantics.catalog.help') }}</p>
             </div>
-            <el-select v-model="catalogFilter" class="mapping-filter">
-              <el-option :label="t('semantics.filters.unmapped')" value="unmapped" />
-              <el-option :label="t('semantics.filters.all')" value="all" />
-              <el-option :label="t('semantics.filters.mapped')" value="mapped" />
-            </el-select>
+            <ChoicePicker v-model="catalogFilter" class="mapping-filter" :options="[{ value: 'unmapped', label: t('semantics.filters.unmapped') }, { value: 'all', label: t('semantics.filters.all') }, { value: 'mapped', label: t('semantics.filters.mapped') }]" />
           </div>
-          <el-table :data="filteredCatalog" size="small" max-height="440">
-            <el-table-column prop="rawKey" :label="t('semantics.fields.rawKey')" min-width="190" show-overflow-tooltip />
-            <el-table-column :label="t('semantics.fields.meaning')" min-width="220">
-              <template #default="{ row }">
-                <template v-if="row.mapped">
+          <DataTable :rows="filteredCatalog" :column-count="5" :max-height="440">
+            <template #header>
+              <TableHead style="min-width: 190px">{{ t('semantics.fields.rawKey') }}</TableHead>
+              <TableHead style="min-width: 220px">{{ t('semantics.fields.meaning') }}</TableHead>
+              <TableHead style="min-width: 110px">{{ t('tables.count') }}</TableHead>
+              <TableHead style="min-width: 180px">{{ t('semantics.fields.lastSeen') }}</TableHead>
+              <TableHead class="table-row-actions" style="min-width: 110px">{{ t('buttons.actions') }}</TableHead>
+            </template>
+            <template #row="{ row }">
+              <TableCell>{{ row.rawKey }}</TableCell>
+              <TableCell><template v-if="row.mapped">
                   <div class="primary-cell">{{ localizedName(row.displayName) }}</div>
                   <code>{{ row.semanticKey }}</code>
                 </template>
-                <el-tag v-else type="warning" size="small">{{ t('semantics.unmapped') }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="eventCount" :label="t('tables.count')" width="110" />
-            <el-table-column prop="lastSeenAt" :label="t('semantics.fields.lastSeen')" min-width="180">
-              <template #default="{ row }">{{ formatDateTime(row.lastSeenAt) }}</template>
-            </el-table-column>
-            <el-table-column :label="t('buttons.actions')" width="110" fixed="right">
-              <template #default="{ row }">
-                <el-button size="small" link type="primary" @click="openFromRaw(row.rawKey)">
+                <Badge v-else variant="secondary">{{ t('semantics.unmapped') }}</Badge></TableCell>
+              <TableCell>{{ row.eventCount }}</TableCell>
+              <TableCell>{{ formatDateTime(row.lastSeenAt) }}</TableCell>
+              <TableCell class="table-row-actions"><Button @click="openFromRaw(row.rawKey)" type="button" variant="ghost" size="sm">
                   {{ row.mapped ? t('buttons.edit') : t('semantics.actions.map') }}
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+                </Button></TableCell>
+            </template>
+          </DataTable>
         </div>
-      </el-collapse-transition>
     </div>
 
-    <el-dialog
-      v-model="mappingVisible"
-      :title="t('semantics.mappingDialog.title')"
-      width="560px"
-    >
-      <el-alert
-        type="info"
-        :closable="false"
-        :title="t('semantics.mappingDialog.rawKey', { key: pendingRawKey })"
-      />
-      <el-form label-position="top" class="mapping-form">
-        <el-form-item :label="t('semantics.mappingDialog.existingMeaning')" required>
-          <el-select
-            v-model="targetSemanticKey"
-            filterable
-            style="width: 100%"
-            :placeholder="t('semantics.mappingDialog.selectMeaning')"
-          >
-            <el-option
-            v-for="definition in activeDefinitions"
-              :key="definition.semanticKey"
-              :label="`${localizedName(definition.displayName)} · ${definition.semanticKey}`"
-              :value="definition.semanticKey"
-            />
-          </el-select>
-        </el-form-item>
-      </el-form>
+    <ModalPanel v-model:open="mappingVisible" :title="t('semantics.mappingDialog.title')" max-width="560px">
+      <Alert><AlertTitle>{{ t('semantics.mappingDialog.rawKey', { key: pendingRawKey }) }}</AlertTitle></Alert>
+      <form class="mapping-form" data-layout="stack" @submit.prevent>
+        <div data-slot="field"><div class="field-label">{{ t('semantics.mappingDialog.existingMeaning') }}</div><ChoicePicker :label="t('semantics.mappingDialog.existingMeaning')" v-model="targetSemanticKey" style="width: 100%" :placeholder="t('semantics.mappingDialog.selectMeaning')" :options="[...(activeDefinitions).map(definition => ({ value: definition.semanticKey, label: `${localizedName(definition.displayName)} · ${definition.semanticKey}` }))]" /></div>
+      </form>
       <template #footer>
-        <el-button @click="createMeaningFromPendingRaw">
+        <Button @click="createMeaningFromPendingRaw" type="button" variant="outline" size="default">
           {{ t('semantics.mappingDialog.createNew') }}
-        </el-button>
-        <el-button type="primary" :loading="saving" :disabled="!targetSemanticKey" @click="mapToExistingMeaning">
+        </Button>
+        <Button @click="mapToExistingMeaning" :aria-busy="saving" :disabled="Boolean(!targetSemanticKey || saving)" type="button" variant="default" size="default">
           {{ t('semantics.mappingDialog.confirm') }}
-        </el-button>
+        </Button>
       </template>
-    </el-dialog>
+    </ModalPanel>
 
-    <el-dialog
-      v-model="dialogVisible"
-      :title="editingKey ? t('semantics.dialog.edit') : t('semantics.dialog.create')"
-      width="620px"
-    >
-      <el-form :model="form" label-position="top">
-        <el-form-item :label="t('semantics.fields.semanticKey')" required>
-          <el-input v-model="form.semanticKey" :disabled="Boolean(editingKey)" maxlength="100" />
-        </el-form-item>
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item :label="t('semantics.fields.zhName')">
-              <el-input v-model="form.zhName" maxlength="200" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item :label="t('semantics.fields.enName')">
-              <el-input v-model="form.enName" maxlength="200" />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item :label="t('semantics.fields.category')">
-          <el-input v-model="form.category" maxlength="100" />
-        </el-form-item>
-        <el-form-item :label="t('semantics.fields.aliases')" required>
-          <el-input
-            v-model="form.aliasesText"
-            type="textarea"
-            :rows="5"
-            :placeholder="t('semantics.dialog.aliasesHelp')"
-          />
-        </el-form-item>
-        <el-form-item :label="t('semantics.fields.description')">
-          <el-input v-model="form.description" type="textarea" :rows="3" maxlength="1000" show-word-limit />
-        </el-form-item>
-        <el-form-item>
-          <el-switch v-model="form.isActive" :active-text="t('status.active')" />
-        </el-form-item>
-      </el-form>
+    <ModalPanel v-model:open="dialogVisible" :title="editingKey ? t('semantics.dialog.edit') : t('semantics.dialog.create')" max-width="620px">
+      <form data-layout="stack" @submit.prevent>
+        <div data-slot="field"><div class="field-label">{{ t('semantics.fields.semanticKey') }}</div><Input :aria-label="t('semantics.fields.semanticKey')" v-model="form.semanticKey" :disabled="Boolean(editingKey)" maxlength="100" /></div>
+        <div data-slot="field-grid">
+          <div data-slot="field-column" style="--field-span:12">
+            <div data-slot="field"><div class="field-label">{{ t('semantics.fields.zhName') }}</div><Input :aria-label="t('semantics.fields.zhName')" v-model="form.zhName" maxlength="200" /></div>
+          </div>
+          <div data-slot="field-column" style="--field-span:12">
+            <div data-slot="field"><div class="field-label">{{ t('semantics.fields.enName') }}</div><Input :aria-label="t('semantics.fields.enName')" v-model="form.enName" maxlength="200" /></div>
+          </div>
+        </div>
+        <div data-slot="field"><div class="field-label">{{ t('semantics.fields.category') }}</div><Input :aria-label="t('semantics.fields.category')" v-model="form.category" maxlength="100" /></div>
+        <div data-slot="field"><div class="field-label">{{ t('semantics.fields.aliases') }}</div><Textarea :aria-label="t('semantics.fields.aliases')" v-model="form.aliasesText" :rows="5" :placeholder="t('semantics.dialog.aliasesHelp')" /></div>
+        <div data-slot="field"><div class="field-label">{{ t('semantics.fields.description') }}</div><Textarea :aria-label="t('semantics.fields.description')" v-model="form.description" :rows="3" maxlength="1000" show-word-limit /></div>
+        <div data-slot="field"><label class="inline-flex items-center gap-2 text-sm"><Switch v-model="form.isActive" /><span>{{ t('status.active') }}</span></label></div>
+      </form>
       <template #footer>
-        <el-button @click="dialogVisible = false">{{ t('buttons.cancel') }}</el-button>
-        <el-button type="primary" :loading="saving" @click="saveDefinition">{{ t('buttons.save') }}</el-button>
+        <Button @click="dialogVisible = false" type="button" variant="outline" size="default">{{ t('buttons.cancel') }}</Button>
+        <Button @click="saveDefinition" :aria-busy="saving" :disabled="Boolean(saving)" type="button" variant="default" size="default">{{ t('buttons.save') }}</Button>
       </template>
-    </el-dialog>
+    </ModalPanel>
   </div>
 </template>
 
 <script setup lang="ts">
+import ChoicePicker from '@/components/ChoicePicker.vue'
+import { AlertTitle, Alert } from '@/components/ui/alert'
+import ModalPanel from '@/components/ModalPanel.vue'
+import { Switch } from '@/components/ui/switch'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import { EmptyDescription, Empty } from '@/components/ui/empty'
+import { Textarea } from '@/components/ui/textarea'
+import DataTable from '@/components/DataTable.vue'
+import { TableCell, TableHead } from '@/components/ui/table'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { toast } from 'vue-sonner'
+import { confirmAction } from '@/components/decision'
 import PageHeader from '@/components/PageHeader.vue'
 import { useI18n } from '@/i18n'
 import { useProjectContextStore } from '@/stores/projectContext'
@@ -357,7 +281,7 @@ const refreshAll = async () => {
     definitions.value = definitionsResponse.data.data.items
   } catch (error) {
     if (generation === refreshGeneration && projectId.value === requestedProjectId) {
-      ElMessage.error(semanticErrorMessage(error, t('semantics.errors.loadFailed')))
+      toast.error(semanticErrorMessage(error, t('semantics.errors.loadFailed')))
     }
   } finally {
     if (generation === refreshGeneration && projectId.value === requestedProjectId) loading.value = false
@@ -452,11 +376,11 @@ const mapToExistingMeaning = async () => {
       aliasMode: 'REPLACE',
       aliases: Array.from(new Set([...definition.aliases, pendingRawKey.value])),
     })
-    ElMessage.success(t('semantics.messages.saved'))
+    toast.success(t('semantics.messages.saved'))
     mappingVisible.value = false
     await refreshAll()
   } catch (error) {
-    ElMessage.error(semanticErrorMessage(error, t('semantics.errors.saveFailed')))
+    toast.error(semanticErrorMessage(error, t('semantics.errors.saveFailed')))
   } finally {
     saving.value = false
   }
@@ -475,11 +399,11 @@ const saveDefinition = async () => {
   if (form.zhName.trim()) displayName['zh-CN'] = form.zhName.trim()
   if (form.enName.trim()) displayName.en = form.enName.trim()
   if (!semanticKey || Object.keys(displayName).length === 0) {
-    ElMessage.warning(t('semantics.errors.required'))
+    toast.warning(t('semantics.errors.required'))
     return
   }
   if (!editingKey.value && !/^custom\.[a-z0-9][a-z0-9._-]*$/.test(semanticKey)) {
-    ElMessage.warning(t('semantics.errors.customNamespace'))
+    toast.warning(t('semantics.errors.customNamespace'))
     return
   }
 
@@ -494,11 +418,11 @@ const saveDefinition = async () => {
       aliasMode: 'REPLACE',
       aliases: parseAliases(),
     })
-    ElMessage.success(t('semantics.messages.saved'))
+    toast.success(t('semantics.messages.saved'))
     dialogVisible.value = false
     await refreshAll()
   } catch (error) {
-    ElMessage.error(semanticErrorMessage(error, t('semantics.errors.saveFailed')))
+    toast.error(semanticErrorMessage(error, t('semantics.errors.saveFailed')))
   } finally {
     saving.value = false
   }
@@ -506,17 +430,17 @@ const saveDefinition = async () => {
 
 const removeDefinition = async (definition: SemanticDefinition) => {
   try {
-    await ElMessageBox.confirm(
+    await confirmAction(
       t('semantics.dialog.deleteMessage', { key: definition.semanticKey }),
       t('semantics.dialog.deleteTitle'),
-      { type: 'warning', confirmButtonText: t('buttons.delete'), cancelButtonText: t('buttons.cancel') },
+      { actionLabel: t('buttons.delete'), cancelLabel: t('buttons.cancel') },
     )
     await deleteSemanticDefinition(projectId.value, definition.semanticKey)
-    ElMessage.success(t('semantics.messages.deleted'))
+    toast.success(t('semantics.messages.deleted'))
     await refreshAll()
   } catch (error) {
     if (error === 'cancel' || error === 'close') return
-    ElMessage.error(semanticErrorMessage(error, t('semantics.errors.deleteFailed')))
+    toast.error(semanticErrorMessage(error, t('semantics.errors.deleteFailed')))
   }
 }
 
@@ -533,15 +457,15 @@ onMounted(async () => {
     projectId.value = routeProjectId.value || selectedProjectId.value
     await refreshAll()
   } catch (error) {
-    ElMessage.error(semanticErrorMessage(error, t('messages.loadProjectsFailed')))
+    toast.error(semanticErrorMessage(error, t('messages.loadProjectsFailed')))
   }
 })
 </script>
 
 <style scoped>
-.admin-container { max-width: 1600px; margin: 0 auto; color: #1d1d1f; }
+.admin-container { max-width: 1600px; margin: 0 auto; color: var(--foreground); }
 .content-card { background: rgba(255, 255, 255, 0.88); border: 1px solid rgba(0, 0, 0, 0.05); border-radius: 18px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.04); }
-.section-header p { margin: 8px 0 0; color: #86868b; font-size: 14px; }
+.section-header p { margin: 8px 0 0; color: var(--muted-foreground); font-size: 14px; }
 .toolbar, .summary-tags { display: flex; align-items: center; gap: 12px; }
 .mapping-form { margin-top: 18px; }
 .toolbar { padding: 16px 20px; margin-bottom: 20px; }
@@ -555,12 +479,12 @@ onMounted(async () => {
 code { color: #5f6368; font-size: 12px; }
 .catalog-panel { margin-top: 20px; }
 .catalog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
-.definition-alias-detail { padding: 14px 52px 18px; background: #fafafa; }
+.definition-alias-detail { padding: 14px 52px 18px; background: var(--muted); }
 .alias-detail-heading { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
-.alias-detail-heading span { color: #86868b; font-size: 12px; }
+.alias-detail-heading span { color: var(--muted-foreground); font-size: 12px; }
 .alias-detail-list { display: grid; gap: 8px; }
-.alias-detail-row { display: grid; grid-template-columns: minmax(180px, 1fr) 140px 240px; gap: 16px; align-items: center; padding: 9px 12px; background: white; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; }
-.alias-detail-row span { color: var(--el-text-color-secondary); font-size: 12px; }
+.alias-detail-row { display: grid; grid-template-columns: minmax(180px, 1fr) 140px 240px; gap: 16px; align-items: center; padding: 9px 12px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+.alias-detail-row span { color: var(--muted-foreground); font-size: 12px; }
 @media (max-width: 1100px) {
   .toolbar { align-items: flex-start; flex-wrap: wrap; }
   .dictionary-search { width: 100%; }

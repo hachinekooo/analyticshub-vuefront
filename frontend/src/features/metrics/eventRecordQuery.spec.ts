@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { buildEventRecordQuery } from './eventRecordQuery'
 
 describe('event record query', () => {
+  it('filters by the selected data version without treating all versions as V0', () => {
+    const page = { projectId: 'demo_app', page: 1, pageSize: 20 }
+    expect(buildEventRecordQuery({ ...page, eventSchemaVersion: 3 })).toEqual({ ...page, eventSchemaVersion: 3 })
+    expect(buildEventRecordQuery({ ...page, eventSchemaVersion: 4 })).toEqual({ ...page, eventSchemaVersion: 4 })
+    expect(buildEventRecordQuery({ ...page, eventSchemaVersion: undefined })).toEqual(page)
+  })
+
   it('forwards the resolved actor only to the event journey query', () => {
     expect(buildEventRecordQuery({
       projectId: 'demo_app',

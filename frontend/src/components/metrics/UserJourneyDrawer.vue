@@ -1,50 +1,32 @@
 <template>
-  <el-drawer
-    v-model="visible"
-    :size="'min(720px, 94vw)'"
-    :destroy-on-close="false"
-    class="user-journey-drawer"
-  >
+  <ModalPanel v-model:open="visible" class="user-journey-drawer" :max-width="'min(720px, 94vw)'" placement="side" :title="t('metrics.userJourney.title')">
     <template #header>
       <div class="journey-heading">
-        <div>
+        <div class="inline-flex items-center gap-2">
           <h2>{{ t('metrics.userJourney.title') }}</h2>
-          <p>{{ t('metrics.userJourney.subtitle') }}</p>
+          <MetricHelpIcon :content="t('metrics.userJourney.identityHelp')" />
         </div>
-        <el-tag v-if="journey" effect="plain">
+        <Badge v-if="journey" variant="outline">
           {{ t(`metrics.userJourney.subject.${journey.subjectType}`) }}
-        </el-tag>
+        </Badge>
       </div>
     </template>
 
     <div class="journey-toolbar">
-      <el-radio-group
-        :model-value="windowKey"
-        size="small"
-        :aria-label="t('metrics.userJourney.windowLabel')"
-        @update:model-value="updateWindow"
-      >
-        <el-radio-button
-          v-for="option in USER_JOURNEY_WINDOWS"
-          :key="option.key"
-          :value="option.key"
-        >
+      <RadioGroup :model-value="windowKey" :aria-label="t('metrics.userJourney.windowLabel')" @update:model-value="updateWindow" data-slot="radio-options">
+        <label class="inline-flex items-center gap-2 text-sm" v-for="option in USER_JOURNEY_WINDOWS" :key="option.key"><RadioGroupItem :value="option.key" /><span>
           {{ t(`metrics.userJourney.windows.${option.key}`) }}
-        </el-radio-button>
-      </el-radio-group>
+        </span></label>
+      </RadioGroup>
       <div class="journey-toolbar-actions">
-        <el-button
-          size="small"
-          :aria-expanded="detailsExpanded"
-          @click="detailsExpanded = !detailsExpanded"
-        >
+        <Button :aria-expanded="detailsExpanded" @click="detailsExpanded = !detailsExpanded" type="button" variant="outline" size="sm">
           {{ detailsExpanded
             ? t('metrics.userJourney.collapseDetails')
             : t('metrics.userJourney.expandDetails') }}
-        </el-button>
-        <el-button size="small" :loading="loading" @click="emit('reload')">
+        </Button>
+        <Button @click="emit('reload')" :aria-busy="loading" :disabled="Boolean(loading)" type="button" variant="outline" size="sm">
           {{ t('buttons.refresh') }}
-        </el-button>
+        </Button>
       </div>
     </div>
 
@@ -63,54 +45,30 @@
       </div>
     </div>
 
-    <el-alert
-      v-if="journey?.truncated"
-      type="warning"
-      :closable="false"
-      show-icon
-      :title="t('metrics.userJourney.truncated', { total: journey.total })"
-      class="journey-limit-alert"
-    />
+    <Alert v-if="journey?.truncated" class="journey-limit-alert"><AlertTitle>{{ t('metrics.userJourney.truncated', { total: journey.total }) }}</AlertTitle></Alert>
 
-    <div v-loading="loading" class="journey-content">
-      <el-empty
-        v-if="!loading && (!journey || journey.items.length === 0)"
-        :description="t('metrics.userJourney.empty')"
-        :image-size="72"
-      />
+    <div :aria-busy="Boolean(loading)" class="journey-content">
+      <Empty v-if="!loading && (!journey || journey.items.length === 0)"><EmptyDescription>{{ t('metrics.userJourney.empty') }}</EmptyDescription></Empty>
 
-      <el-timeline v-else-if="journey">
-        <el-timeline-item
-          v-for="(event, index) in journey.items"
-          :key="event.eventId"
-          :timestamp="formatTimestamp(event.eventTimestamp)"
-          :type="event.eventId === journey.anchorEventId ? 'primary' : undefined"
-          :hollow="event.eventId !== journey.anchorEventId"
-          placement="top"
-        >
+      <ol v-else-if="journey" data-slot="timeline">
+        <li v-for="(event, index) in journey.items" :key="event.eventId"><div class="text-xs text-muted-foreground">{{ formatTimestamp(event.eventTimestamp) }}</div>
           <article
             class="journey-event"
             :class="{ 'is-anchor': event.eventId === journey.anchorEventId }"
           >
             <header>
-              <el-tag
-                class="journey-event-order"
-                size="small"
-                effect="plain"
-                :aria-label="t('metrics.userJourney.sequence', { position: index + 1 })"
-                :title="t('metrics.userJourney.sequence', { position: index + 1 })"
-              >
+              <Badge class="journey-event-order" :aria-label="t('metrics.userJourney.sequence', { position: index + 1 })" :title="t('metrics.userJourney.sequence', { position: index + 1 })" variant="outline">
                 #{{ index + 1 }}
-              </el-tag>
+              </Badge>
               <SemanticEventLabel v-bind="presentEvent(event.eventType)" :show-help="false" />
-              <el-tag v-if="event.eventId === journey.anchorEventId" size="small" type="primary">
+              <Badge v-if="event.eventId === journey.anchorEventId" variant="secondary">
                 {{ t('metrics.userJourney.selectedEvent') }}
-              </el-tag>
+              </Badge>
             </header>
             <div class="journey-event-meta">
-              <el-tag size="small" effect="plain">
+              <Badge variant="outline">
                 {{ identityScopeLabel(event.identityScope) }}
-              </el-tag>
+              </Badge>
               <span v-if="event.sessionId">
                 {{ t('metrics.userJourney.session') }}
                 <code :title="event.sessionId">{{ compactIdentifier(event.sessionId) }}</code>
@@ -122,15 +80,9 @@
               :definitions="propertyDefinitions"
               inline
             />
-            <el-button
-              v-else-if="detailsExpanded && event.propertiesDeferred && event.propertiesLoadable"
-              class="journey-deferred-properties"
-              size="small"
-              :loading="propertiesLoadingEventIds.includes(event.eventId)"
-              @click="emit('loadProperties', event.eventId)"
-            >
+            <Button v-else-if="detailsExpanded && event.propertiesDeferred && event.propertiesLoadable" class="journey-deferred-properties" @click="emit('loadProperties', event.eventId)" :aria-busy="propertiesLoadingEventIds.includes(event.eventId)" :disabled="Boolean(propertiesLoadingEventIds.includes(event.eventId))" type="button" variant="outline" size="sm">
               {{ t('metrics.userJourney.loadCompleteProperties') }}
-            </el-button>
+            </Button>
             <p
               v-else-if="detailsExpanded && event.propertiesDeferred"
               class="journey-properties-unavailable"
@@ -140,17 +92,24 @@
               }) }}
             </p>
           </article>
-        </el-timeline-item>
-      </el-timeline>
+        </li>
+      </ol>
     </div>
-  </el-drawer>
+  </ModalPanel>
 </template>
 
 <script setup lang="ts">
+import { RadioGroupItem, RadioGroup } from '@/components/ui/radio-group'
+import { AlertTitle, Alert } from '@/components/ui/alert'
+import ModalPanel from '@/components/ModalPanel.vue'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { EmptyDescription, Empty } from '@/components/ui/empty'
 import { computed, ref, watch } from 'vue'
-import { ElRadioButton, ElRadioGroup } from 'element-plus'
+
 import type { EventJourney, EventRecord } from '@/api/metrics'
 import SemanticEventLabel from '@/components/metrics/SemanticEventLabel.vue'
+import MetricHelpIcon from '@/components/metrics/MetricHelpIcon.vue'
 import EventPropertiesPreview from '@/components/metrics/EventPropertiesPreview.vue'
 import type { AnalyticsPropertyDefinition } from '@/api/semantic'
 import type { SemanticEventPresentation } from '@/features/metrics/semanticEventPresentation'
@@ -187,7 +146,8 @@ const visible = computed({
 
 const dateTimeFormatter = computed(() => new Intl.DateTimeFormat(
   locale.value === 'zh' ? 'zh-CN' : 'en',
-  { dateStyle: 'medium', timeStyle: 'medium' },
+  { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    second: '2-digit', timeZone: 'UTC', timeZoneName: 'short' },
 ))
 
 const formatTimestamp = (timestamp: number) => dateTimeFormatter.value.format(new Date(timestamp))
@@ -220,7 +180,7 @@ watch(
   },
 )
 
-const updateWindow = (value: string | number | boolean | undefined) => {
+const updateWindow = (value: unknown) => {
   if (typeof value !== 'string') return
   if (!USER_JOURNEY_WINDOWS.some((option) => option.key === value)) return
   emit('update:windowKey', value as UserJourneyWindow)
@@ -238,15 +198,8 @@ const updateWindow = (value: string | number | boolean | undefined) => {
 
 .journey-heading h2 {
   margin: 0;
-  color: var(--el-text-color-primary);
+  color: var(--foreground);
   font-size: 18px;
-}
-
-.journey-heading p {
-  margin: 5px 0 0;
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-  line-height: 1.5;
 }
 
 .journey-toolbar {
@@ -270,9 +223,9 @@ const updateWindow = (value: string | number | boolean | undefined) => {
   gap: 12px;
   margin-bottom: 16px;
   padding: 12px 14px;
-  border: 1px solid var(--el-border-color-lighter);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--el-fill-color-lighter);
+  background: var(--muted);
 }
 
 .journey-summary-identity {
@@ -287,14 +240,14 @@ const updateWindow = (value: string | number | boolean | undefined) => {
 }
 
 .journey-summary span {
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 
 .journey-summary code,
 .journey-summary strong {
   overflow: hidden;
-  color: var(--el-text-color-primary);
+  color: var(--foreground);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -315,7 +268,7 @@ const updateWindow = (value: string | number | boolean | undefined) => {
   min-height: 180px;
 }
 
-:deep(.journey-content .el-timeline-item__timestamp) {
+:deep(.journey-content [data-slot=timeline] li > div:first-child) {
   overflow: visible;
   line-height: 1.4;
   text-overflow: clip;
@@ -327,14 +280,14 @@ const updateWindow = (value: string | number | boolean | undefined) => {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid var(--el-border-color-lighter);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--el-bg-color);
+  background: var(--background);
 }
 
 .journey-event.is-anchor {
-  border-color: var(--el-color-primary-light-5);
-  background: var(--el-color-primary-light-9);
+  border-color: var(--color-primary-light-5);
+  background: var(--accent);
 }
 
 .journey-event header,
@@ -350,12 +303,12 @@ const updateWindow = (value: string | number | boolean | undefined) => {
 
 .journey-event-meta {
   flex-wrap: wrap;
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 
 .journey-event-meta code {
-  color: var(--el-text-color-regular);
+  color: var(--foreground);
 }
 
 .journey-event-properties {
@@ -363,8 +316,8 @@ const updateWindow = (value: string | number | boolean | undefined) => {
   padding: 10px 12px;
   overflow: auto;
   border-radius: 8px;
-  background: var(--el-fill-color-light);
-  color: var(--el-text-color-primary);
+  background: var(--muted);
+  color: var(--foreground);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   line-height: 1.55;
@@ -379,7 +332,7 @@ const updateWindow = (value: string | number | boolean | undefined) => {
 
 .journey-properties-unavailable {
   margin: 10px 0 0;
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1.5;
 }

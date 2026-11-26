@@ -147,6 +147,7 @@ export const dashboardSpacesForProject = (
   const builtInKeys = new Set(builtInSpaces.map((space) => space.key))
   const declaredSpaces = activeDashboards
     .filter((dashboard) => !builtInKeys.has(dashboard.dashboardKey))
+    .sort((a, b) => (a.definition.topicOrder ?? Infinity) - (b.definition.topicOrder ?? Infinity))
     .map((dashboard): DashboardSpaceDefinition => ({
       key: dashboard.dashboardKey,
       displayName: dashboard.displayName,

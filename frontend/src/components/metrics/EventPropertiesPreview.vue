@@ -5,39 +5,34 @@
       <div><strong>{{ row.label }}</strong><code v-if="row.showKey">{{ row.key }}</code></div>
       <span>{{ row.value }}</span>
     </div>
-    <el-collapse class="raw-collapse">
-      <el-collapse-item :title="t('metrics.eventProperties.rawJson')" name="raw">
+    <details><summary class="cursor-pointer font-medium">{{ t('metrics.eventProperties.rawJson') }}</summary>
         <pre>{{ presentation.formatted }}</pre>
-      </el-collapse-item>
-    </el-collapse>
+      </details>
   </section>
-  <el-popover v-else placement="top-start" trigger="click" :width="560" popper-class="event-properties-popper">
-    <template #reference>
-      <el-button link type="primary" class="event-properties-reference">
+  <Popover v-else><PopoverTrigger as-child>
+      <Button class="event-properties-reference" type="button" variant="ghost" size="default">
         {{ t('metrics.eventProperties.viewSemantic', { count: rows.length }) }}
-        <el-icon aria-hidden="true"><View /></el-icon>
-      </el-button>
-    </template>
-    <section class="event-properties-detail" :aria-label="t('metrics.eventProperties.title')">
-      <header><strong>{{ t('metrics.eventProperties.title') }}</strong><span>{{ t('metrics.eventProperties.semanticHint') }}</span></header>
+        <span aria-hidden="true" data-slot="icon"><EyeIcon /></span>
+      </Button>
+    </PopoverTrigger><PopoverContent side="top" align="start" :style="{ width: 'min(560px, calc(100vw - 2rem))' }"><section class="event-properties-detail" :aria-label="t('metrics.eventProperties.title')">
+      <header><strong>{{ t('metrics.eventProperties.title') }}</strong></header>
       <div class="property-panel">
         <div v-for="row in rows" :key="row.key" class="property-row">
           <div><strong>{{ row.label }}</strong><code v-if="row.showKey">{{ row.key }}</code></div>
           <span>{{ row.value }}</span>
         </div>
-        <el-collapse class="raw-collapse">
-          <el-collapse-item :title="t('metrics.eventProperties.rawJson')" name="raw">
+        <details><summary class="cursor-pointer font-medium">{{ t('metrics.eventProperties.rawJson') }}</summary>
             <pre>{{ presentation.formatted }}</pre>
-          </el-collapse-item>
-        </el-collapse>
+          </details>
       </div>
-    </section>
-  </el-popover>
+    </section></PopoverContent></Popover>
 </template>
 
 <script setup lang="ts">
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { Button } from '@/components/ui/button'
 import { computed } from 'vue'
-import { View } from '@element-plus/icons-vue'
+import { EyeIcon } from '@lucide/vue'
 import { useI18n } from '@/i18n'
 import type { AnalyticsPropertyDefinition } from '@/api/semantic'
 import { presentEventProperties } from '@/features/metrics/eventPropertiesPresentation'
@@ -70,15 +65,15 @@ const rows = computed(() => Object.entries(props.value ?? {}).map(([key, value])
 
 <style scoped>
 :global(.event-properties-popper) { max-width: calc(100vw - 32px); }
-.event-properties-empty { color: var(--el-text-color-placeholder); }
+.event-properties-empty { color: var(--muted-foreground); }
 .event-properties-reference { max-width: 100%; }
-.event-properties-detail header { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--el-border-color-lighter); }
-.event-properties-detail header span { color: var(--el-text-color-secondary); font-size: 12px; }
+.event-properties-detail header { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.event-properties-detail header span { color: var(--muted-foreground); font-size: 12px; }
 .property-panel { display: grid; gap: 8px; max-height: min(58vh, 520px); overflow: auto; padding-top: 10px; }
-.property-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(120px, 1.2fr); gap: 16px; align-items: start; padding: 8px 10px; border-radius: 8px; background: var(--el-fill-color-lighter); }
+.property-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(120px, 1.2fr); gap: 16px; align-items: start; padding: 8px 10px; border-radius: 8px; background: var(--muted); }
 .property-row > div { display: grid; min-width: 0; gap: 3px; }
 .property-row strong { font-size: 13px; }
-.property-row code { overflow: hidden; color: var(--el-text-color-secondary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.property-row code { overflow: hidden; color: var(--muted-foreground); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .property-row > span { overflow-wrap: anywhere; text-align: right; }
-.raw-collapse pre { max-height: 360px; margin: 0; padding: 12px; overflow: auto; border-radius: 8px; background: var(--el-fill-color-light); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; white-space: pre-wrap; }
+.raw-collapse pre { max-height: 360px; margin: 0; padding: 12px; overflow: auto; border-radius: 8px; background: var(--muted); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; white-space: pre-wrap; }
 </style>

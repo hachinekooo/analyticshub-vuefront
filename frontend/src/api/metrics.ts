@@ -369,6 +369,8 @@ export const getTopEvents = (params: {
 
 export const getEvents = (params: {
   projectId: string
+  eventSchemaVersion?: number
+  semanticEvent?: string
   from?: string
   to?: string
   page?: number

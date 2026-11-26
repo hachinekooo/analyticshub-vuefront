@@ -1,6 +1,7 @@
 import axios, { type AxiosError } from 'axios'
 import type { InternalAxiosRequestConfig, AxiosResponse } from 'axios'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { toast } from 'vue-sonner'
+import { requestOtp, DecisionCancelled } from '@/components/decision'
 import router from '@/router'
 import { t } from '@/i18n'
 import { isTwoFactorRequired, type TwoFactorErrorPayload } from './twoFactor'
@@ -92,17 +93,14 @@ service.interceptors.response.use(
       isVerifying2FA = true
 
       try {
-        const { value: otpCode } = await ElMessageBox.prompt(
+        const otpCode = await requestOtp(
           data?.message || t('auth.twoFactorRequired'),
           t('auth.twoFactorTitle'),
           {
-            confirmButtonText: t('auth.twoFactorConfirm'),
-            cancelButtonText: t('buttons.cancel'),
-            inputPattern: /^\d{6}$/,
-            inputErrorMessage: t('auth.twoFactorInvalid'),
-            inputPlaceholder: t('auth.twoFactorPlaceholder'),
-            closeOnClickModal: false,
-            closeOnPressEscape: false
+            actionLabel: t('auth.twoFactorConfirm'),
+            cancelLabel: t('buttons.cancel'),
+            invalidCode: t('auth.twoFactorInvalid'),
+            placeholder: t('auth.twoFactorPlaceholder')
           }
         )
 
@@ -121,8 +119,8 @@ service.interceptors.response.use(
         isVerifying2FA = false
         rejectQueue(e) // Clear queue
 
-        if (e !== 'cancel') {
-          ElMessage.error(t('auth.twoFactorFailed'))
+        if (!(e instanceof DecisionCancelled)) {
+          toast.error(t('auth.twoFactorFailed'))
         }
         return Promise.reject(error)
       }
@@ -134,14 +132,14 @@ service.interceptors.response.use(
     if (status === 401) {
       // Token invalid/expired: clear and force re-login
       localStorage.removeItem('admin_token')
-      ElMessage.error(t('auth.sessionExpired'))
+      toast.error(t('auth.sessionExpired'))
 
       if (router.currentRoute.value.path !== '/login') {
         const query = { redirect: router.currentRoute.value.fullPath }
         router.push({ path: '/login', query })
       }
     } else {
-      ElMessage.error(errorMessage)
+      toast.error(errorMessage)
     }
 
     return Promise.reject(error)

@@ -219,7 +219,7 @@ export const upsertAnalyticsMetricDefinition = (
 export const getAnalyticsMetricResult = (
   projectId: string,
   metricKey: string,
-  params: { from?: string; to?: string },
+  params: { from?: string; to?: string; interval?: 'day' | 'week' },
 ) => request.get<ApiResponse<AnalyticsMetricResult>>(
   `/admin/projects/${encodeURIComponent(projectId)}/metric-results/${encodeURIComponent(metricKey)}`,
   { params, timeout: ANALYTICS_QUERY_TIMEOUT_MS },

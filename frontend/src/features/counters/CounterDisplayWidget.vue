@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { AlertTitle, Alert } from '@/components/ui/alert'
+import { EmptyDescription, Empty } from '@/components/ui/empty'
+import MetricHelpIcon from '@/components/metrics/MetricHelpIcon.vue'
 import { computed, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { toast } from 'vue-sonner'
 import { getCounters, type CounterItem } from '@/api/metrics'
 import { useI18n } from '@/i18n'
 import { getApiErrorMessage } from '@/utils/apiError'
@@ -47,7 +50,7 @@ const load = async () => {
   } catch (error) {
     if (props.projectId === projectId) {
       counters.value = []
-      ElMessage.error(getApiErrorMessage(error, t('errors.countersFailed')))
+      toast.error(getApiErrorMessage(error, t('errors.countersFailed')))
     }
   } finally {
     if (props.projectId === projectId) loading.value = false
@@ -58,18 +61,12 @@ watch(() => [props.projectId, props.refreshToken], load, { immediate: true })
 </script>
 
 <template>
-  <section class="counter-display" v-loading="loading">
+  <section class="counter-display" :aria-busy="Boolean(loading)">
     <div class="widget-header counter-heading">
       <span>{{ title }}</span>
-      <small>{{ t('metrics.counterDashboard.currentScope') }}</small>
+      <MetricHelpIcon :content="t('metrics.counterDashboard.currentScope')" />
     </div>
-    <el-alert
-      v-if="unavailableKeys.length"
-      class="counter-warning"
-      type="warning"
-      :closable="false"
-      :title="t('metrics.counterDashboard.unavailableKeys', { keys: unavailableKeys.join(', ') })"
-    />
+    <Alert v-if="unavailableKeys.length" class="counter-warning"><AlertTitle>{{ t('metrics.counterDashboard.unavailableKeys', { keys: unavailableKeys.join(', ') }) }}</AlertTitle></Alert>
     <div v-if="visibleCounters.length" class="counter-grid">
       <article v-for="counter in visibleCounters" :key="counter.key" class="counter-card">
         <span class="counter-name">{{ localizedText(counter.displayName) || counter.key }}</span>
@@ -78,14 +75,13 @@ watch(() => [props.projectId, props.refreshToken], load, { immediate: true })
         </strong>
       </article>
     </div>
-    <el-empty v-else :description="t('metrics.noData')" :image-size="60" />
+    <Empty v-else><EmptyDescription>{{ t('metrics.noData') }}</EmptyDescription></Empty>
   </section>
 </template>
 
 <style scoped>
 .counter-display { height: 100%; }
 .counter-heading { align-items: baseline; }
-.counter-heading small { color: var(--el-text-color-secondary); font-size: 11px; font-weight: 400; }
 .counter-warning { margin-bottom: 10px; }
 .counter-grid {
   display: grid;
@@ -95,14 +91,14 @@ watch(() => [props.projectId, props.refreshToken], load, { immediate: true })
 .counter-card {
   min-width: 0;
   padding: 16px;
-  border: 1px solid var(--el-border-color-lighter);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--el-fill-color-extra-light);
+  background: var(--fill-color-extra-light);
 }
 .counter-name {
   display: block;
   overflow: hidden;
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -110,7 +106,7 @@ watch(() => [props.projectId, props.refreshToken], load, { immediate: true })
 .counter-value {
   display: block;
   margin-top: 8px;
-  color: var(--el-text-color-primary);
+  color: var(--foreground);
   font-size: 28px;
   line-height: 1.2;
 }

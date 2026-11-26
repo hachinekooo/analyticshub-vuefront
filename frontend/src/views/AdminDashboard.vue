@@ -1,45 +1,54 @@
 <template>
   <div class="admin-container">
-    <PageHeader :title="t('dashboard.title')" :subtitle="t('dashboard.subtitle')" />
+    <PageHeader :title="t('dashboard.title')">
+      <template #actions>
+        <Button type="button" @click="showAddDialog"><Plus aria-hidden="true" />{{ t('buttons.addProject') }}</Button>
+      </template>
+    </PageHeader>
 
     <div class="content-card">
       <div v-if="loading" class="loading-state">
-        <el-icon class="is-loading" :size="50"><Loading /></el-icon>
+        <span class="is-loading" data-slot="icon"><Loading /></span>
       </div>
 
       <div v-else class="project-grid">
-        <div
+        <Card
           v-for="project in projects"
           :key="project.id"
           class="project-card"
-          :class="{ clickable: project.isActive, disabled: !project.isActive }"
-          :role="project.isActive ? 'button' : undefined"
-          @click="openProjectMetrics(project)"
         >
           <div class="project-header">
             <div class="project-info">
               <h3>{{ project.projectName }}</h3>
-              <p>
-                {{ t('dashboard.labels.id') }}: {{ project.projectId }} |
-                {{ t('dashboard.labels.db') }}: {{ project.dbName }} |
-                {{ t('dashboard.labels.schema') }}: {{ project.dbSchema }} |
-                {{ t('dashboard.labels.prefix') }}: {{ project.tablePrefix }}
-              </p>
+              <p class="break-all">{{ project.projectId }}</p>
             </div>
-            <div>
-              <el-tag :type="project.isActive ? 'success' : 'info'" size="large" effect="light">
+            <div class="flex flex-wrap items-center gap-2">
+              <Badge :variant="project.isActive ? 'secondary' : 'outline'">
                 {{ project.isActive ? t('status.active') : t('status.inactive') }}
-              </el-tag>
-              <el-tag class="template-tag" size="small" effect="plain">
+              </Badge>
+              <Badge class="template-tag" variant="outline">
                 {{ t(`projectTemplates.${project.analysisTemplate}`) }}
-              </el-tag>
+              </Badge>
             </div>
           </div>
 
-          <div v-if="project.health" class="health-status">
+          <div class="flex flex-wrap items-center gap-2">
+            <Button v-if="project.isActive" type="button" size="sm" @click="openProjectMetrics(project)">
+              {{ t('dashboard.viewMetrics') }} <ArrowRight aria-hidden="true" />
+            </Button>
+            <span v-else class="text-sm text-muted-foreground">{{ t('dashboard.inactiveHint') }}</span>
+          </div>
+          <details class="min-w-0">
+            <summary class="cursor-pointer text-sm font-medium text-muted-foreground">{{ t('dashboard.projectSettings') }}</summary>
+            <p class="mt-2 break-all text-xs text-muted-foreground">
+              {{ t('dashboard.labels.db') }}: {{ project.dbName }} ·
+              {{ t('dashboard.labels.schema') }}: {{ project.dbSchema }} ·
+              {{ t('dashboard.labels.prefix') }}: {{ project.tablePrefix }}
+            </p>
+            <div v-if="project.health" class="health-status">
             <span class="health-badge" :class="project.health.connected ? 'success' : 'error'">
-              <el-icon v-if="project.health.connected"><Check /></el-icon>
-              <el-icon v-else><Close /></el-icon>
+              <span v-if="project.health.connected" data-slot="icon"><Check /></span>
+              <span v-else data-slot="icon"><Close /></span>
               {{ t('status.connection') }}
             </span>
             <span class="health-badge" :class="project.health.tables?.devices ? 'success' : 'warning'">
@@ -69,31 +78,21 @@
           </div>
 
           <div class="action-buttons" @click.stop>
-            <el-button size="small" @click="handleCheckHealth(project)" :loading="project.healthLoading" plain>
-              <el-icon class="el-icon--left"><View /></el-icon> {{ t('buttons.checkStatus') }}
-            </el-button>
-            <el-button size="small" type="success" @click="handleInitDatabase(project)"
-                v-if="project.health?.connected && !project.health.schemaCurrent" plain>
-              <el-icon class="el-icon--left"><CirclePlus /></el-icon> {{ t('buttons.initTables') }}
-            </el-button>
-            <el-button size="small" type="primary" @click="handleEditProject(project)" plain>
-              <el-icon class="el-icon--left"><Edit /></el-icon> {{ t('buttons.edit') }}
-            </el-button>
-            <el-button size="small" type="danger" @click="handleDeleteProject(project)"
-                v-if="project.projectId !== 'analytics-system'" plain>
-              <el-icon class="el-icon--left"><Delete /></el-icon> {{ t('buttons.delete') }}
-            </el-button>
+            <Button @click="handleCheckHealth(project)" :aria-busy="project.healthLoading" :disabled="Boolean(project.healthLoading)" type="button" variant="outline" size="sm">
+              <span data-slot="icon"><View /></span> {{ t('buttons.checkStatus') }}
+            </Button>
+            <Button @click="handleInitDatabase(project)" v-if="project.health?.connected && !project.health.schemaCurrent" type="button" variant="outline" size="sm">
+              <span data-slot="icon"><CirclePlus /></span> {{ t('buttons.initTables') }}
+            </Button>
+            <Button @click="handleEditProject(project)" type="button" variant="outline" size="sm">
+              <span data-slot="icon"><Edit /></span> {{ t('buttons.edit') }}
+            </Button>
+            <Button @click="handleDeleteProject(project)" v-if="project.projectId !== 'analytics-system'" type="button" variant="destructive" size="sm">
+              <span data-slot="icon"><Delete /></span> {{ t('buttons.delete') }}
+            </Button>
           </div>
-          <div class="card-footer">
-            {{ project.isActive ? t('dashboard.viewMetrics') : t('dashboard.inactiveHint') }}
-            <el-icon v-if="project.isActive" class="card-footer-icon"><ArrowRight /></el-icon>
-          </div>
-        </div>
-        <button type="button" class="new-project-card" @click="showAddDialog">
-          <el-icon :size="24"><Plus /></el-icon>
-          <strong>{{ t('buttons.addProject') }}</strong>
-          <span>{{ t('dashboard.newProjectHint') }}</span>
-        </button>
+          </details>
+        </Card>
       </div>
     </div>
 
@@ -107,9 +106,13 @@
 </template>
 
 <script setup lang="ts">
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { toast } from 'vue-sonner'
+import { confirmAction, DecisionCancelled } from '@/components/decision'
 import PageHeader from '@/components/PageHeader.vue'
 import ProjectFormDialog from '@/components/projects/ProjectFormDialog.vue'
 import { useI18n } from '@/i18n'
@@ -152,7 +155,7 @@ const loadProjects = async () => {
     // Trigger health checks after list load to avoid blocking initial render.
     projects.value.forEach(p => handleCheckHealth(p))
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
+    toast.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
   } finally {
     loading.value = false
   }
@@ -200,16 +203,16 @@ const saveProject = async (payload: Partial<Project>) => {
     if (editingProject.value) {
       await updateProject(editingProject.value.id, payload)
       preferredProjectId = editingProject.value.projectId
-      ElMessage.success(t('messages.projectUpdated'))
+      toast.success(t('messages.projectUpdated'))
     } else {
       const response = await createProject(payload)
       createdProjectId = response.data.data.projectId
       preferredProjectId = createdProjectId
-      ElMessage.success(t('messages.projectCreated'))
+      toast.success(t('messages.projectCreated'))
     }
     dialogVisible.value = false
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, t('messages.saveProjectFailed')))
+    toast.error(getErrorMessage(error, t('messages.saveProjectFailed')))
     saving.value = false
     return
   }
@@ -218,7 +221,7 @@ const saveProject = async (payload: Partial<Project>) => {
     await loadProjects()
     if (createdProjectId) await router.push(projectRoute(createdProjectId))
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
+    toast.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
   } finally {
     saving.value = false
   }
@@ -226,35 +229,35 @@ const saveProject = async (payload: Partial<Project>) => {
 
 const handleInitDatabase = async (project: Project) => {
   try {
-    await ElMessageBox.confirm(
+    await confirmAction(
       t('dialogs.confirmInitMessage', { name: project.projectName }),
       t('dialogs.confirmInitTitle'),
-      { confirmButtonText: t('dialogs.confirmInitOk'), cancelButtonText: t('buttons.cancel'), type: 'warning' }
+      { actionLabel: t('dialogs.confirmInitOk'), cancelLabel: t('buttons.cancel') }
     )
     
     const res = await initProjectDatabase(project.id)
-    ElMessage.success(res.data.data.message || t('messages.initSuccess'))
+    toast.success(res.data.data.message || t('messages.initSuccess'))
     handleCheckHealth(project)
   } catch (error) {
-      if (error !== 'cancel') {
-         ElMessage.error(getErrorMessage(error, t('messages.initFailed')))
+      if (!(error instanceof DecisionCancelled)) {
+         toast.error(getErrorMessage(error, t('messages.initFailed')))
       }
   }
 }
 
 const handleDeleteProject = async (project: Project) => {
   try {
-    await ElMessageBox.confirm(
+    await confirmAction(
       t('dialogs.confirmDeleteMessage', { name: project.projectName }),
       t('dialogs.confirmDeleteTitle'),
-      { confirmButtonText: t('dialogs.confirmDeleteOk'), cancelButtonText: t('buttons.cancel'), type: 'warning' }
+      { actionLabel: t('dialogs.confirmDeleteOk'), cancelLabel: t('buttons.cancel') }
     )
     
     await deleteProject(project.id)
-    ElMessage.success(t('messages.projectDeleted'))
+    toast.success(t('messages.projectDeleted'))
   } catch (error) {
-    if (error !== 'cancel') {
-        ElMessage.error(getErrorMessage(error, t('messages.deletionFailed')))
+    if (!(error instanceof DecisionCancelled)) {
+        toast.error(getErrorMessage(error, t('messages.deletionFailed')))
     }
     return
   }
@@ -262,7 +265,7 @@ const handleDeleteProject = async (project: Project) => {
     await projectContext.reload(projectContext.selectedProjectId)
     await loadProjects()
   } catch (error) {
-    ElMessage.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
+    toast.error(getErrorMessage(error, t('messages.loadProjectsFailed')))
   }
 }
 
@@ -272,168 +275,32 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.admin-container {
-  max-width: 1400px;
-  margin: 0 auto;
-  color: #1d1d1f;
-}
-
-.content-card {
-  background: transparent;
-}
-
-.loading-state {
-  text-align: center;
-  padding: 80px 0;
-  color: #86868b;
-}
-
+.loading-state { padding: 5rem 0; text-align: center; color: var(--muted-foreground); }
+.is-loading { animation: spin 1s linear infinite; }
 .project-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+  gap: 1rem;
 }
-
-.project-card {
-  min-height: 210px;
-  background: #ffffff;
-  border-radius: 12px;
-  padding: 18px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.project-card.clickable {
-  cursor: pointer;
-}
-.project-card.disabled { opacity: 0.72; }
-
-.project-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.06);
-  border-color: #8fc7ff;
-}
-
-.template-tag { display: flex; margin-top: 6px; }
-
-.new-project-card {
-  display: grid;
-  place-items: center;
-  align-content: center;
-  min-height: 210px;
-  gap: 7px;
-  padding: 22px;
-  color: #0066cc;
-  text-align: center;
-  border: 1.5px dashed #8bbce8;
-  border-radius: 12px;
-  background: transparent;
-  cursor: pointer;
-}
-.new-project-card:hover { border-color: #0071e3; background: rgba(255, 255, 255, 0.5); }
-.new-project-card strong { font-size: 16px; }
-.new-project-card span { color: #6e6e73; font-size: 12px; }
-
-.project-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 20px;
-}
-
-.card-footer {
-  margin-top: 16px;
-  font-size: 12px;
-  color: #86868b;
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  letter-spacing: 0.02em;
-}
-
-.card-footer-icon {
-  margin-left: 6px;
-  font-size: 12px;
-}
-
-.project-card:hover .card-footer {
-  color: #0071e3;
-}
-
-@media (max-width: 960px) {
-  .header-card {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-}
-
-.project-info h3 {
-  font-size: 20px;
-  font-weight: 600;
-  margin-bottom: 6px;
-  color: #1d1d1f;
-}
-
-.project-info p {
-  font-size: 13px;
-  color: #86868b;
-  line-height: 1.4;
-}
-
-.health-status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid #f5f5f7;
-}
-
+.project-card { min-width: 0; gap: .75rem; padding: 1rem; }
+.project-header { display: grid; min-width: 0; gap: .5rem; }
+.project-info h3 { margin-bottom: .25rem; font-size: 1rem; font-weight: 600; }
+.project-info p { color: var(--muted-foreground); font-size: .8125rem; }
+.health-status, .action-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; }
 .health-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 500;
-  background: #f5f5f7;
-  color: #86868b;
+  gap: .25rem;
+  padding: .25rem .5rem;
+  border-radius: var(--radius);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: .75rem;
 }
-
-.health-badge.success {
-  background: #eafbf1;
-  color: #1c7c45;
-}
-
-.health-badge.warning {
-  background: #fff8e6;
-  color: #b7791f;
-}
-
-.health-badge.error {
-  background: #fef0f0;
-  color: #c92a2a;
-}
-
-.action-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 24px;
-}
-
-:deep(.el-button) {
-  border-radius: 8px;
-  font-weight: 500;
-}
-
-:deep(.el-button--large) {
-  border-radius: 12px;
-}
-
-:deep(.el-tag) {
-  border-radius: 6px;
-  border: none;
-}
+.health-badge.success { color: var(--status-success); }
+.health-badge.warning { color: var(--status-warning); }
+.health-badge.error { color: var(--destructive); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .is-loading { animation: none; } }
 </style>

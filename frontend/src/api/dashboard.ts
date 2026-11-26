@@ -19,6 +19,8 @@ export type DashboardWidgetDefinition = {
 
 export type DashboardDefinition = {
   schemaVersion: 1 | 2
+  layoutMode?: 'automatic' | 'custom'
+  topicOrder?: number
   defaultRange?: '24h' | '7d' | '30d' | '90d' | 'custom'
   widgets: DashboardWidgetDefinition[]
 }

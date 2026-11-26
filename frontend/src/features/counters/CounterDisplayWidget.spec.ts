@@ -41,7 +41,7 @@ describe('CounterDisplayWidget', () => {
       },
       global: {
         directives: { loading: () => undefined },
-        stubs: { ElEmpty: true, ElAlert: { props: ['title'], template: '<div>{{ title }}</div>' } },
+        stubs: { Empty: true, Alert: { template: '<div><slot /></div>' } },
       },
     })
     await flushPromises()
@@ -49,8 +49,8 @@ describe('CounterDisplayWidget', () => {
     expect(wrapper.text()).toContain('累计完成内容')
     expect(wrapper.text()).toContain('1370')
     expect(wrapper.text()).toContain('项')
-    expect(wrapper.text()).toContain('截至当前累计值')
-    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('截至当前累计值')
+    expect(wrapper.findAll('button').map(button => button.attributes('aria-label'))).toEqual(['截至当前累计值 · 不受日期范围影响'])
     expect(wrapper.text()).not.toContain('新建累计统计')
   })
 
@@ -64,7 +64,7 @@ describe('CounterDisplayWidget', () => {
       },
       global: {
         directives: { loading: () => undefined },
-        stubs: { ElEmpty: true, ElAlert: { props: ['title'], template: '<div>{{ title }}</div>' } },
+        stubs: { Empty: true, Alert: { template: '<div><slot /></div>' } },
       },
     })
     await flushPromises()

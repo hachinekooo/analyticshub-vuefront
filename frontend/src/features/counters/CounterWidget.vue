@@ -1,161 +1,79 @@
 <template>
-  <div class="counter-widget" v-loading="loading">
+  <div class="counter-widget" :aria-busy="Boolean(loading)">
     <div class="widget-header">
       <span>{{ title }}</span>
-      <el-button size="small" type="primary" plain @click="showCreateDialog">
-        <el-icon class="el-icon--left"><Plus /></el-icon>
+      <Button @click="showCreateDialog" type="button" variant="outline" size="sm">
+        <span data-slot="icon"><PlusIcon /></span>
         {{ t('metrics.createCounter') }}
-      </el-button>
+      </Button>
     </div>
 
-    <el-table :data="visibleCounters" size="small" style="width: 100%">
-      <el-table-column :label="t('metrics.counterFields.displayName')" min-width="170" show-overflow-tooltip>
-        <template #default="{ row }">
-          {{ localizedText(row.displayName) || '-' }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="key" :label="t('metrics.counterFields.key')" min-width="190" show-overflow-tooltip>
-        <template #default="{ row }"><code>{{ row.key }}</code></template>
-      </el-table-column>
-      <el-table-column :label="t('tables.value')" min-width="120">
-        <template #default="{ row }">
-          {{ row.value }}<span v-if="localizedText(row.unit)"> {{ localizedText(row.unit) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column :label="t('metrics.counterFields.countingPolicy')" min-width="150">
-        <template #default="{ row }">
-          <template v-if="row.eventTrigger">
-            <el-tag size="small" effect="plain">
+    <DataTable :rows="visibleCounters" :column-count="7">
+      <template #header>
+        <TableHead style="min-width: 170px">{{ t('metrics.counterFields.displayName') }}</TableHead>
+        <TableHead style="min-width: 190px">{{ t('metrics.counterFields.key') }}</TableHead>
+        <TableHead style="min-width: 120px">{{ t('tables.value') }}</TableHead>
+        <TableHead style="min-width: 150px">{{ t('metrics.counterFields.countingPolicy') }}</TableHead>
+        <TableHead style="min-width: 170px">{{ t('tables.lastRebuiltAt') }}</TableHead>
+        <TableHead style="min-width: 120px">{{ t('metrics.counterFields.rebuildEventCount') }}</TableHead>
+        <TableHead style="min-width: 170px">{{ t('buttons.actions') }}</TableHead>
+      </template>
+      <template #row="{ row }">
+        <TableCell>{{ localizedText(row.displayName) || '-' }}</TableCell>
+        <TableCell><code>{{ row.key }}</code></TableCell>
+        <TableCell>{{ row.value }}<span v-if="localizedText(row.unit)"> {{ localizedText(row.unit) }}</span></TableCell>
+        <TableCell><template v-if="row.eventTrigger">
+            <Badge variant="outline">
               {{ t(`metrics.counterFields.historyModes.${row.historyMode}`) }}
-            </el-tag>
+            </Badge>
             <span v-if="row.rebuildOffset" class="counter-offset">
               {{ t('metrics.counterFields.offsetValue', { value: signedNumber(row.rebuildOffset) }) }}
             </span>
           </template>
-          <span v-else>{{ t('metrics.counterFields.manualPolicy') }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column :label="t('tables.lastRebuiltAt')" min-width="170">
-        <template #default="{ row }">
-          {{ row.lastRebuiltAt ? formatTimestamp(row.lastRebuiltAt) : t('metrics.neverRebuilt') }}
-        </template>
-      </el-table-column>
-      <el-table-column :label="t('metrics.counterFields.rebuildEventCount')" min-width="120">
-        <template #default="{ row }">{{ row.lastRebuildEventCount ?? '-' }}</template>
-      </el-table-column>
-      <el-table-column :label="t('buttons.actions')" min-width="170">
-        <template #default="{ row }">
-          <el-button-group>
-            <el-button
-              v-if="!row.eventTrigger"
-              :aria-label="t('buttons.increment')"
-              size="small"
-              type="primary"
-              link
-              :icon="Plus"
-              @click="increment(row)"
-            />
-            <el-button
-              :aria-label="t('buttons.edit')"
-              size="small"
-              type="success"
-              link
-              :icon="Edit"
-              @click="showEditDialog(row)"
-            />
-            <el-button
-              v-if="row.eventTrigger"
-              size="small"
-              type="warning"
-              link
-              :icon="Refresh"
-              :loading="rebuildingKey === row.key"
-              :aria-label="t('buttons.rebuild')"
-              :title="t('buttons.rebuild')"
-              @click="rebuild(row)"
-            />
-          </el-button-group>
-        </template>
-      </el-table-column>
-    </el-table>
+          <span v-else>{{ t('metrics.counterFields.manualPolicy') }}</span></TableCell>
+        <TableCell>{{ row.lastRebuiltAt ? formatTimestamp(row.lastRebuiltAt) : t('metrics.neverRebuilt') }}</TableCell>
+        <TableCell>{{ row.lastRebuildEventCount ?? '-' }}</TableCell>
+        <TableCell><div class="flex flex-wrap items-center gap-2">
+            <Button v-if="!row.eventTrigger" :aria-label="t('buttons.increment')" @click="increment(row)" type="button" variant="ghost" size="icon-sm"><PlusIcon aria-hidden="true" /></Button>
+            <Button :aria-label="t('buttons.edit')" @click="showEditDialog(row)" type="button" variant="ghost" size="icon-sm"><PencilIcon aria-hidden="true" /></Button>
+            <Button v-if="row.eventTrigger" :aria-label="t('buttons.rebuild')" :title="t('buttons.rebuild')" @click="rebuild(row)" :aria-busy="rebuildingKey === row.key" :disabled="Boolean(rebuildingKey === row.key)" type="button" variant="ghost" size="icon-sm"><RefreshCwIcon aria-hidden="true" /></Button>
+          </div></TableCell>
+      </template>
+    </DataTable>
 
-    <el-dialog
-      v-model="dialogVisible"
-      :title="editingKey ? t('metrics.editCounter') : t('metrics.createCounter')"
-      width="760px"
-    >
-      <el-form :model="form" label-position="top">
+    <ModalPanel v-model:open="dialogVisible" :title="editingKey ? t('metrics.editCounter') : t('metrics.createCounter')" max-width="760px">
+      <form data-layout="stack" @submit.prevent>
         <div class="form-section-heading">
           <strong>{{ t('metrics.counterSections.basic') }}</strong>
           <span>{{ t('metrics.counterSections.basicHelp') }}</span>
         </div>
-        <el-form-item :label="t('metrics.counterFields.key')">
-          <el-input v-model="form.key" :disabled="Boolean(editingKey)" maxlength="100" />
-        </el-form-item>
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item :label="t('metrics.counterFields.displayNameZh')">
-              <el-input v-model="form.displayNameZh" maxlength="200" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item :label="t('metrics.counterFields.displayNameEn')">
-              <el-input v-model="form.displayNameEn" maxlength="200" />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item :label="t('metrics.counterFields.unitZh')">
-              <el-input v-model="form.unitZh" maxlength="50" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item :label="t('metrics.counterFields.unitEn')">
-              <el-input v-model="form.unitEn" maxlength="50" />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item :label="t('metrics.counterFields.description')">
-          <el-input v-model="form.description" type="textarea" :rows="2" maxlength="1000" show-word-limit />
-        </el-form-item>
+        <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.key') }}</div><Input :aria-label="t('metrics.counterFields.key')" v-model="form.key" :disabled="Boolean(editingKey)" maxlength="100" /></div>
+        <div data-slot="field-grid">
+          <div data-slot="field-column" style="--field-span:12">
+            <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.displayNameZh') }}</div><Input :aria-label="t('metrics.counterFields.displayNameZh')" v-model="form.displayNameZh" maxlength="200" /></div>
+          </div>
+          <div data-slot="field-column" style="--field-span:12">
+            <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.displayNameEn') }}</div><Input :aria-label="t('metrics.counterFields.displayNameEn')" v-model="form.displayNameEn" maxlength="200" /></div>
+          </div>
+        </div>
+        <div data-slot="field-grid">
+          <div data-slot="field-column" style="--field-span:12">
+            <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.unitZh') }}</div><Input :aria-label="t('metrics.counterFields.unitZh')" v-model="form.unitZh" maxlength="50" /></div>
+          </div>
+          <div data-slot="field-column" style="--field-span:12">
+            <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.unitEn') }}</div><Input :aria-label="t('metrics.counterFields.unitEn')" v-model="form.unitEn" maxlength="50" /></div>
+          </div>
+        </div>
+        <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.description') }}</div><Textarea :aria-label="t('metrics.counterFields.description')" v-model="form.description" :rows="2" maxlength="1000" show-word-limit /></div>
 
         <div class="form-section-heading with-divider">
           <strong>{{ t('metrics.counterSections.rule') }}</strong>
           <span>{{ t('metrics.counterSections.ruleHelp') }}</span>
         </div>
-        <el-form-item :label="t('metrics.counterFields.triggerMode')">
-          <el-select v-model="triggerDraft.mode" style="width: 100%" @change="changeTriggerMode">
-            <el-option :label="t('metrics.counterFields.sharedRule')" value="shared" />
-            <el-option :label="t('metrics.counterFields.anyOfRule')" value="anyOf" />
-          </el-select>
-        </el-form-item>
+        <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.triggerMode') }}</div><ChoicePicker :label="t('metrics.counterFields.triggerMode')" v-model="triggerDraft.mode" style="width: 100%" @update:model-value="$event && changeTriggerMode($event)" :options="[{ value: 'shared', label: t('metrics.counterFields.sharedRule') }, { value: 'anyOf', label: t('metrics.counterFields.anyOfRule') }]" /></div>
         <template v-if="triggerDraft.mode === 'shared'">
-          <el-form-item :label="t('metrics.counterFields.eventType')">
-            <el-select
-              v-model="triggerDraft.semanticKeys"
-              multiple
-              filterable
-              clearable
-              style="width: 100%"
-              :placeholder="t('metrics.counterFields.eventTypePlaceholder')"
-            >
-              <el-option
-                v-for="definition in semanticDefinitions"
-                :key="definition.semanticKey"
-                :label="semanticOptionLabel(definition)"
-                :value="definition.semanticKey"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('metrics.counterFields.conditions')">
-            <el-input
-              v-model="triggerDraft.conditionsText"
-              type="textarea"
-              :rows="5"
-              :placeholder="t('metrics.counterFields.conditionsPlaceholder')"
-            />
-          </el-form-item>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.eventType') }}</div><ChoicePicker :label="t('metrics.counterFields.eventType')" v-model="triggerDraft.semanticKeys" multiple clearable style="width: 100%" :placeholder="t('metrics.counterFields.eventTypePlaceholder')" :options="[...(semanticDefinitions).map(definition => ({ value: definition.semanticKey, label: semanticOptionLabel(definition) }))]" /></div>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.conditions') }}</div><Textarea :aria-label="t('metrics.counterFields.conditions')" v-model="triggerDraft.conditionsText" :rows="5" :placeholder="t('metrics.counterFields.conditionsPlaceholder')" /></div>
         </template>
         <template v-else>
           <div class="counter-clause-list">
@@ -166,39 +84,18 @@
             >
               <div class="counter-clause-header">
                 <strong>{{ t('metrics.counterFields.clauseLabel', { index: clauseIndex + 1 }) }}</strong>
-                <el-button type="danger" link @click="removeClause(clauseIndex)">
+                <Button @click="removeClause(clauseIndex)" type="button" variant="destructive" size="default">
                   {{ t('metrics.counterFields.removeClause') }}
-                </el-button>
+                </Button>
               </div>
-              <el-form-item :label="t('metrics.counterFields.clauseEventType')" required>
-                <el-select
-                  v-model="clause.semanticKey"
-                  filterable
-                  style="width: 100%"
-                  :placeholder="t('metrics.counterFields.clauseEventTypePlaceholder')"
-                >
-                  <el-option
-                    v-for="definition in semanticDefinitions"
-                    :key="definition.semanticKey"
-                    :label="semanticOptionLabel(definition)"
-                    :value="definition.semanticKey"
-                  />
-                </el-select>
-              </el-form-item>
-              <el-form-item :label="t('metrics.counterFields.clauseConditions')">
-                <el-input
-                  v-model="clause.conditionsText"
-                  type="textarea"
-                  :rows="3"
-                  :placeholder="t('metrics.counterFields.conditionsPlaceholder')"
-                />
-              </el-form-item>
+              <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.clauseEventType') }}</div><ChoicePicker :label="t('metrics.counterFields.clauseEventType')" v-model="clause.semanticKey" style="width: 100%" :placeholder="t('metrics.counterFields.clauseEventTypePlaceholder')" :options="[...(semanticDefinitions).map(definition => ({ value: definition.semanticKey, label: semanticOptionLabel(definition) }))]" /></div>
+              <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.clauseConditions') }}</div><Textarea :aria-label="t('metrics.counterFields.clauseConditions')" v-model="clause.conditionsText" :rows="3" :placeholder="t('metrics.counterFields.conditionsPlaceholder')" /></div>
             </div>
           </div>
-          <el-button type="primary" plain :disabled="triggerDraft.clauses.length >= 100" @click="addClause">
-            <el-icon class="el-icon--left"><Plus /></el-icon>
+          <Button @click="addClause" :disabled="Boolean(triggerDraft.clauses.length >= 100)" type="button" variant="outline" size="default">
+            <span data-slot="icon"><PlusIcon /></span>
             {{ t('metrics.counterFields.addClause') }}
-          </el-button>
+          </Button>
         </template>
 
         <div v-if="hasEventRule" class="counter-policy-card">
@@ -206,53 +103,52 @@
             <strong>{{ t('metrics.counterSections.initialization') }}</strong>
             <span>{{ t('metrics.counterSections.initializationHelp') }}</span>
           </div>
-          <el-form-item :label="t('metrics.counterFields.historyMode')">
-            <el-radio-group v-model="form.historyMode" class="history-mode-group">
-              <el-radio-button label="INCLUDE_EXISTING">
+          <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.historyMode') }}</div><RadioGroup v-model="form.historyMode" class="history-mode-group" data-slot="radio-options">
+              <label class="inline-flex items-center gap-2 text-sm"><RadioGroupItem value="INCLUDE_EXISTING" /><span>
                 {{ t('metrics.counterFields.historyModes.INCLUDE_EXISTING') }}
-              </el-radio-button>
-              <el-radio-button label="START_FROM_NOW">
+              </span></label>
+              <label class="inline-flex items-center gap-2 text-sm"><RadioGroupItem value="START_FROM_NOW" /><span>
                 {{ t('metrics.counterFields.historyModes.START_FROM_NOW') }}
-              </el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item :label="t('metrics.counterFields.rebuildOffset')">
-            <el-input-number v-model="form.rebuildOffset" style="width: 220px" />
-            <span class="field-help">{{ t('metrics.counterFields.rebuildOffsetHelp') }}</span>
-          </el-form-item>
-          <el-alert
-            type="info"
-            :closable="false"
-            show-icon
-            :title="policySummary"
-            :description="t('metrics.counterFields.autoRebuildHelp')"
-          />
+              </span></label>
+            </RadioGroup></div>
+          <div data-slot="field"><div class="field-label">{{ t('metrics.counterFields.rebuildOffset') }}</div><NumberField v-model="form.rebuildOffset" style="width: 220px"><NumberFieldContent><NumberFieldInput :aria-label="t('metrics.counterFields.rebuildOffset')" /></NumberFieldContent></NumberField>
+            <span class="field-help">{{ t('metrics.counterFields.rebuildOffsetHelp') }}</span></div>
+          <Alert><AlertTitle>{{ policySummary }}</AlertTitle><AlertDescription>{{ t('metrics.counterFields.autoRebuildHelp') }}</AlertDescription></Alert>
         </div>
 
-        <el-form-item v-else :label="t('metrics.counterFields.manualValue')" class="manual-value-field">
-          <el-input-number v-model="form.value" style="width: 220px" />
-          <span class="field-help">{{ t('metrics.counterFields.manualValueHelp') }}</span>
-        </el-form-item>
+        <div v-else class="manual-value-field" data-slot="field"><div class="field-label">{{ t('metrics.counterFields.manualValue') }}</div><NumberField v-model="form.value" style="width: 220px"><NumberFieldContent><NumberFieldInput :aria-label="t('metrics.counterFields.manualValue')" /></NumberFieldContent></NumberField>
+          <span class="field-help">{{ t('metrics.counterFields.manualValueHelp') }}</span></div>
 
-        <el-form-item>
-          <el-switch v-model="form.isPublic" :active-text="t('tables.isPublic')" />
-        </el-form-item>
-      </el-form>
+        <div data-slot="field"><label class="inline-flex items-center gap-2 text-sm"><Switch v-model="form.isPublic" /><span>{{ t('tables.isPublic') }}</span></label></div>
+      </form>
       <template #footer>
-        <el-button v-if="editingKey" type="danger" :loading="deleting" @click="remove">
+        <Button v-if="editingKey" @click="remove" :aria-busy="deleting" :disabled="Boolean(deleting)" type="button" variant="destructive" size="default">
           {{ t('buttons.delete') }}
-        </el-button>
-        <el-button @click="dialogVisible = false">{{ t('buttons.cancel') }}</el-button>
-        <el-button type="primary" :loading="saving" @click="save">{{ t('buttons.save') }}</el-button>
+        </Button>
+        <Button @click="dialogVisible = false" type="button" variant="outline" size="default">{{ t('buttons.cancel') }}</Button>
+        <Button @click="save" :aria-busy="saving" :disabled="Boolean(saving)" type="button" variant="default" size="default">{{ t('buttons.save') }}</Button>
       </template>
-    </el-dialog>
+    </ModalPanel>
   </div>
 </template>
 
 <script setup lang="ts">
+import ChoicePicker from '@/components/ChoicePicker.vue'
+import { RadioGroupItem, RadioGroup } from '@/components/ui/radio-group'
+import { NumberField, NumberFieldContent, NumberFieldInput } from '@/components/ui/number-field'
+import { AlertTitle, AlertDescription, Alert } from '@/components/ui/alert'
+import { Switch } from '@/components/ui/switch'
+import ModalPanel from '@/components/ModalPanel.vue'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import DataTable from '@/components/DataTable.vue'
+import { TableCell, TableHead } from '@/components/ui/table'
 import { computed, reactive, ref, watch } from 'vue'
-import { Edit, Plus, Refresh } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup } from 'element-plus'
+import { PencilIcon, PlusIcon, RefreshCwIcon } from '@lucide/vue'
+import { toast } from 'vue-sonner'
+import { confirmAction } from '@/components/decision'
 import { useI18n } from '@/i18n'
 import { getApiErrorMessage } from '@/utils/apiError'
 import {
@@ -357,7 +253,7 @@ const load = async () => {
     if (props.projectId === projectId) counters.value = response.data.data.items
   } catch (error) {
     if (props.projectId === projectId) {
-      ElMessage.error(getApiErrorMessage(error, t('errors.countersFailed')))
+      toast.error(getApiErrorMessage(error, t('errors.countersFailed')))
     }
   } finally {
     if (props.projectId === projectId) loading.value = false
@@ -436,11 +332,11 @@ const save = async () => {
   const projectId = props.projectId
   const key = form.key.trim()
   if (!projectId || !key) {
-    ElMessage.warning(t('metrics.counterErrors.keyRequired'))
+    toast.warning(t('metrics.counterErrors.keyRequired'))
     return
   }
   if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(key)) {
-    ElMessage.warning(t('metrics.counterErrors.invalidKey'))
+    toast.warning(t('metrics.counterErrors.invalidKey'))
     return
   }
 
@@ -449,7 +345,7 @@ const save = async () => {
     const params = triggerResult.clauseIndex === undefined
       ? undefined
       : { index: triggerResult.clauseIndex + 1 }
-    ElMessage.warning(t(`metrics.counterErrors.${triggerResult.error}`, params))
+    toast.warning(t(`metrics.counterErrors.${triggerResult.error}`, params))
     return
   }
 
@@ -489,21 +385,21 @@ const save = async () => {
       try {
         const rebuilt = await rebuildCounter(key, { projectId })
         if (props.projectId !== projectId) return
-        ElMessage.success(t('metrics.counterMessages.savedAndRebuilt', {
+        toast.success(t('metrics.counterMessages.savedAndRebuilt', {
           value: rebuilt.data.data.value,
         }))
       } catch (error) {
-        ElMessage.warning(t('metrics.counterMessages.savedButRebuildFailed', {
+        toast.warning(t('metrics.counterMessages.savedButRebuildFailed', {
           message: getApiErrorMessage(error, t('errors.counterRebuildFailed')),
         }))
       }
     } else {
-      ElMessage.success(t('metrics.counterMessages.saved'))
+      toast.success(t('metrics.counterMessages.saved'))
     }
     dialogVisible.value = false
     await load()
   } catch (error) {
-    ElMessage.error(getApiErrorMessage(error, t('metrics.counterErrors.saveFailed')))
+    toast.error(getApiErrorMessage(error, t('metrics.counterErrors.saveFailed')))
   } finally {
     saving.value = false
   }
@@ -514,10 +410,10 @@ const remove = async () => {
   const key = editingKey.value
   if (!projectId || !key) return
   try {
-    await ElMessageBox.confirm(
+    await confirmAction(
       t('metrics.counterMessages.deleteConfirm', { key }),
       t('dialogs.confirmDeleteTitle'),
-      { type: 'warning', confirmButtonText: t('buttons.delete'), cancelButtonText: t('buttons.cancel') },
+      { actionLabel: t('buttons.delete'), cancelLabel: t('buttons.cancel') },
     )
   } catch {
     return
@@ -527,11 +423,11 @@ const remove = async () => {
   try {
     await deleteCounter(key, { projectId })
     if (props.projectId !== projectId) return
-    ElMessage.success(t('metrics.counterMessages.deleted'))
+    toast.success(t('metrics.counterMessages.deleted'))
     dialogVisible.value = false
     await load()
   } catch (error) {
-    ElMessage.error(getApiErrorMessage(error, t('metrics.counterErrors.deleteFailed')))
+    toast.error(getApiErrorMessage(error, t('metrics.counterErrors.deleteFailed')))
   } finally {
     deleting.value = false
   }
@@ -542,23 +438,23 @@ const increment = async (counter: CounterItem) => {
   try {
     await incrementCounter(counter.key, { projectId })
     if (props.projectId !== projectId) return
-    ElMessage.success(t('messages.counterIncremented'))
+    toast.success(t('messages.counterIncremented'))
     await load()
   } catch (error) {
-    ElMessage.error(getApiErrorMessage(error, t('errors.networkFailed')))
+    toast.error(getApiErrorMessage(error, t('errors.networkFailed')))
   }
 }
 
 const rebuild = async (counter: CounterItem) => {
   if (!counter.eventTrigger || rebuildingKey.value) return
   try {
-    await ElMessageBox.confirm(
+    await confirmAction(
       t('dialogs.confirmCounterRebuildMessage', { key: counter.key }),
       t('dialogs.confirmCounterRebuildTitle'),
       {
-        confirmButtonText: t('dialogs.confirmCounterRebuildOk'),
-        cancelButtonText: t('buttons.cancel'),
-        type: 'warning',
+        actionLabel: t('dialogs.confirmCounterRebuildOk'),
+        cancelLabel: t('buttons.cancel'),
+
       },
     )
   } catch {
@@ -570,10 +466,10 @@ const rebuild = async (counter: CounterItem) => {
   try {
     const response = await rebuildCounter(counter.key, { projectId })
     if (props.projectId !== projectId) return
-    ElMessage.success(t('messages.counterRebuilt', { value: response.data.data.value }))
+    toast.success(t('messages.counterRebuilt', { value: response.data.data.value }))
     await load()
   } catch (error) {
-    ElMessage.error(getApiErrorMessage(error, t('errors.counterRebuildFailed')))
+    toast.error(getApiErrorMessage(error, t('errors.counterRebuildFailed')))
   } finally {
     rebuildingKey.value = ''
   }
@@ -607,7 +503,7 @@ watch(() => props.refreshToken, () => {
 .counter-offset {
   display: block;
   margin-top: 5px;
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 
@@ -619,39 +515,39 @@ watch(() => props.refreshToken, () => {
 }
 
 .form-section-heading strong {
-  color: var(--el-text-color-primary);
+  color: var(--foreground);
   font-size: 15px;
 }
 
 .form-section-heading span,
 .field-help {
-  color: var(--el-text-color-secondary);
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 
 .form-section-heading.with-divider {
   margin-top: 6px;
   padding-top: 18px;
-  border-top: 1px solid var(--el-border-color-lighter);
+  border-top: 1px solid var(--border);
 }
 
 .counter-policy-card {
   margin: 18px 0;
   padding: 16px;
-  border: 1px solid var(--el-border-color-lighter);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--el-fill-color-lighter);
+  background: var(--muted);
 }
 
 .history-mode-group {
   display: flex;
 }
 
-.history-mode-group :deep(.el-radio-button) {
+.history-mode-group :deep(label) {
   flex: 1;
 }
 
-.history-mode-group :deep(.el-radio-button__inner) {
+.history-mode-group :deep([data-slot=radio-group-item]) {
   width: 100%;
 }
 
@@ -664,7 +560,7 @@ watch(() => props.refreshToken, () => {
   margin-top: 18px;
   padding: 16px;
   border-radius: 10px;
-  background: var(--el-fill-color-lighter);
+  background: var(--muted);
 }
 
 .counter-clause-list {
@@ -675,9 +571,9 @@ watch(() => props.refreshToken, () => {
 
 .counter-clause {
   padding: 12px 14px 2px;
-  border: 1px solid var(--el-border-color);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--el-fill-color-lighter);
+  background: var(--muted);
 }
 
 .counter-clause-header {

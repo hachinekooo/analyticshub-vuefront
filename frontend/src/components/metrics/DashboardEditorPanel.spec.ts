@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import DashboardEditorPanel from './DashboardEditorPanel.vue'
 import { setLocale } from '@/i18n'
 
-const SlotStub = defineComponent({ template: '<div><slot /></div>' })
 const ButtonStub = defineComponent({
   emits: ['click'],
   template: '<button type="button" @click="$emit(\'click\')"><slot /></button>',
@@ -18,8 +17,7 @@ const mountPanel = (visible = true) => mount(DashboardEditorPanel, {
   },
   global: {
     stubs: {
-      ElButton: ButtonStub,
-      ElIcon: SlotStub,
+      Button: ButtonStub,
       Brush: true,
       Finished: true,
       Plus: true,
@@ -34,7 +32,7 @@ describe('DashboardEditorPanel', () => {
     const wrapper = mountPanel()
 
     expect(wrapper.text()).toContain('调整当前视图布局')
-    expect(wrapper.text()).toContain('重置布局')
+    expect(wrapper.text()).toContain('使用自动布局')
     expect(wrapper.text()).toContain('取消')
     expect(wrapper.text()).toContain('完成')
     expect(wrapper.text()).not.toMatch(/草稿|预览|发布/)

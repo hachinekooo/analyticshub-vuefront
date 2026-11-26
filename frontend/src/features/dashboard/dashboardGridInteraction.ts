@@ -11,6 +11,11 @@ export interface DashboardGridPreview {
   h: number
 }
 
+export const dashboardGridOverlaps = (target: DashboardGridPreview, items: readonly DashboardGridPreview[]) =>
+  items.some(item => item.i !== target.i
+    && target.x < item.x + item.w && item.x < target.x + target.w
+    && target.y < item.y + item.h && item.y < target.y + target.h)
+
 export const dashboardGridColumnPitch = (containerWidth: number) =>
   (containerWidth - DASHBOARD_GRID.gap) / DASHBOARD_GRID.columns
 

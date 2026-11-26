@@ -25,10 +25,11 @@ const mountDistribution = (
   props: { distribution: value, failed },
   global: {
     stubs: {
-      ElTooltip: { template: '<div><slot /></div>' },
-      ElIcon: { template: '<span><slot /></span>' },
-      ElEmpty: { props: ['description'], template: '<div class="empty">{{ description }}</div>' },
-      ElAlert: { props: ['title'], template: '<div class="alert">{{ title }}</div>' },
+      Tooltip: { template: '<div><slot /></div>' },
+      TooltipTrigger: { template: '<span><slot /></span>' },
+      TooltipContent: true,
+      Empty: { template: '<div class="empty"><slot /></div>' },
+      Alert: { template: '<div class="alert"><slot /></div>' },
       InfoFilled: true,
     },
   },

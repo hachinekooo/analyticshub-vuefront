@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
   dashboardGridColumnPitch,
+  dashboardGridOverlaps,
   dashboardGridPreviewStyle,
   snapDashboardGridDelta,
 } from './dashboardGridInteraction'
 
 describe('dashboard grid interaction', () => {
+  it('allows touching card edges but rejects intersecting edits', () => {
+    const left = { i: 'left', x: 0, y: 0, w: 6, h: 8 }
+    const right = { i: 'right', x: 6, y: 0, w: 6, h: 8 }
+    expect(dashboardGridOverlaps(left, [left, right])).toBe(false)
+    expect(dashboardGridOverlaps({ ...left, w: 7 }, [left, right])).toBe(true)
+  })
+
   it('uses the same horizontal pitch as the twelve-column canvas', () => {
     expect(dashboardGridColumnPitch(1354)).toBe(112)
   })

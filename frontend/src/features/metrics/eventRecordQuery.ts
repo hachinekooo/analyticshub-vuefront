@@ -3,6 +3,8 @@ export interface EventRecordQueryInput {
   page: number
   pageSize: number
   eventType?: string
+  semanticEvent?: string
+  eventSchemaVersion?: number
   userId?: string
   resolvedActorId?: string
   deviceId?: string

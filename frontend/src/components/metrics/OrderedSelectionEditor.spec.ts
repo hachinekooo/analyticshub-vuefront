@@ -18,9 +18,8 @@ describe('OrderedSelectionEditor', () => {
       },
       global: {
         stubs: {
-          ElSelect: { template: '<div><slot /></div>' },
-          ElOption: { template: '<div><slot /></div>' },
-          ElButton: { template: '<button :disabled="$attrs.disabled"><slot /></button>' },
+          ChoicePicker: { template: '<div><slot /></div>' },
+          Button: { template: '<button :disabled="$attrs.disabled"><slot /></button>' },
         },
       },
     })
@@ -48,9 +47,8 @@ describe('OrderedSelectionEditor', () => {
       },
       global: {
         stubs: {
-          ElSelect: { template: '<div><slot /></div>' },
-          ElOption: { template: '<div><slot /></div>' },
-          ElButton: { template: '<button><slot /></button>' },
+          ChoicePicker: { template: '<div><slot /></div>' },
+          Button: { template: '<button><slot /></button>' },
         },
       },
     })

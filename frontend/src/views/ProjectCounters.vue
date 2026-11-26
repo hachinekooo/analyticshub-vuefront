@@ -22,7 +22,7 @@ const title = computed(() => project.value
 
 <template>
   <div class="counter-page">
-    <PageHeader :title="title" :subtitle="t('counters.pageSubtitle')" />
+    <PageHeader :title="title" />
     <section class="counter-card">
       <CounterWidget :project-id="projectId" :title="t('metrics.counters')" :refresh-token="0" />
     </section>
@@ -30,11 +30,11 @@ const title = computed(() => project.value
 </template>
 
 <style scoped>
-.counter-page { max-width: 1400px; margin: 0 auto; color: #1d1d1f; }
+.counter-page { max-width: 1400px; margin: 0 auto; color: var(--foreground); }
 .counter-card {
   padding: 20px;
-  background: white;
-  border: 1px solid var(--el-border-color-lighter);
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: 14px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }

@@ -1,5 +1,6 @@
 export const DASHBOARD_GRID = {
   columns: 12,
+  maxItemRows: 100,
   rowHeight: 30,
   gap: 10,
 } as const

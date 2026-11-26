@@ -1,15 +1,14 @@
 <script setup lang="ts">
 defineProps<{
   title: string
-  subtitle?: string
 }>()
 </script>
 
 <template>
   <header class="page-header">
-    <div>
+    <div class="page-title">
       <h1>{{ title }}</h1>
-      <p v-if="subtitle">{{ subtitle }}</p>
+      <slot name="help" />
     </div>
     <div v-if="$slots.actions" class="page-actions">
       <slot name="actions" />
@@ -28,15 +27,15 @@ defineProps<{
 
 h1 {
   margin: 0;
-  color: var(--el-text-color-primary);
+  color: var(--foreground);
   font-size: clamp(26px, 3vw, 34px);
   letter-spacing: -0.02em;
 }
 
-p {
-  margin: 8px 0 0;
-  color: var(--el-text-color-secondary);
-  font-size: 14px;
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .page-actions {

@@ -1,7 +1,24 @@
 <script setup lang="ts">
+import MetricHelpIcon from '@/components/metrics/MetricHelpIcon.vue'
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import DateRangeField from '@/components/DateRangeField.vue'
+import ChoicePicker from '@/components/ChoicePicker.vue'
+import { AlertTitle, AlertDescription, Alert } from '@/components/ui/alert'
+import { NumberField, NumberFieldContent, NumberFieldInput } from '@/components/ui/number-field'
+import { Checkbox } from '@/components/ui/checkbox'
+import ModalPanel from '@/components/ModalPanel.vue'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { EmptyDescription, Empty } from '@/components/ui/empty'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import DataTable from '@/components/DataTable.vue'
+import { TableCell, TableHead } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { toast } from 'vue-sonner'
+import { confirmAction } from '@/components/decision'
 import PageHeader from '@/components/PageHeader.vue'
 import { useI18n } from '@/i18n'
 import { getApiErrorCode, getApiErrorDetails, getApiErrorMessage } from '@/utils/apiError'
@@ -80,15 +97,24 @@ const analysisPacks = ref<AnalysisPackDetail[]>([])
 const quality = ref<AnalyticsDataQuality | null>(null)
 const propertyDialogVisible = ref(false)
 const editingPropertyKey = ref('')
+const qualityRangeValid = ref(true)
 const qualityRange = ref<[Date, Date] | null>([
   new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
   new Date(),
 ])
+const localDateTimeInput = (date: Date) =>
+  new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19)
+const qualityInputRange = computed({
+  get: () => qualityRange.value?.map(localDateTimeInput) ?? null,
+  set: (value: string[] | null) => {
+    qualityRange.value = value?.[0] && value[1] ? [new Date(value[0]), new Date(value[1])] : null
+  },
+})
 
 const requireQualityRange = () => {
   const range = qualityRange.value
   if (!range || range.length !== 2) {
-    ElMessage.warning(t('analysisConfig.messages.rangeRequired'))
+    toast.warning(t('analysisConfig.messages.rangeRequired'))
     return null
   }
   return range
@@ -277,7 +303,7 @@ const refreshConfiguration = async (generation = projectGeneration) => {
     if (!loadedPackKey.value && onlyPack) loadPackForNextVersion(`${onlyPack.packKey}@${onlyPack.packVersion}`)
   } catch (error) {
     if (generation !== projectGeneration || requestedProjectId !== projectId.value) return
-    ElMessage.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.loadFailed')))
+    toast.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.loadFailed')))
   } finally {
     if (generation === projectGeneration) loading.value = false
   }
@@ -300,7 +326,7 @@ const loadQuality = async () => {
     quality.value = response.data.data
   } catch (error) {
     if (generation !== projectGeneration || requestedProjectId !== projectId.value) return
-    ElMessage.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.qualityFailed')))
+    toast.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.qualityFailed')))
   } finally {
     if (generation === projectGeneration) loading.value = false
   }
@@ -348,7 +374,7 @@ watch(() => propertyForm.dataType, dataType => {
 
 const saveProperty = async () => {
   if (!projectId.value || !propertyForm.propertyKey.trim() || (!propertyForm.zhName.trim() && !propertyForm.enName.trim())) {
-    ElMessage.warning(t('analysisConfig.messages.propertyRequired'))
+    toast.warning(t('analysisConfig.messages.propertyRequired'))
     return
   }
   const requestedProjectId = projectId.value
@@ -373,10 +399,10 @@ const saveProperty = async () => {
     if (generation !== projectGeneration || requestedProjectId !== projectId.value) return
     propertyDialogVisible.value = false
     await refreshConfiguration()
-    ElMessage.success(t('analysisConfig.messages.propertySaved'))
+    toast.success(t('analysisConfig.messages.propertySaved'))
   } catch (error) {
     if (generation !== projectGeneration || requestedProjectId !== projectId.value) return
-    ElMessage.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.saveFailed')))
+    toast.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.saveFailed')))
   } finally {
     if (generation === projectGeneration) saving.value = false
   }
@@ -413,7 +439,7 @@ watch(() => metricForm.metricType, metricType => {
 
 const saveMetric = async () => {
   if (!projectId.value || !metricForm.metricKey.trim() || (!metricForm.zhName.trim() && !metricForm.enName.trim())) {
-    ElMessage.warning(t('analysisConfig.messages.metricRequired'))
+    toast.warning(t('analysisConfig.messages.metricRequired'))
     return
   }
   let definition: Record<string, unknown>
@@ -422,7 +448,7 @@ const saveMetric = async () => {
     if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('invalid')
     definition = parsed
   } catch {
-    ElMessage.warning(t('analysisConfig.messages.invalidMetricJson'))
+    toast.warning(t('analysisConfig.messages.invalidMetricJson'))
     return
   }
   const displayName: Record<string, string> = {}
@@ -442,10 +468,10 @@ const saveMetric = async () => {
     if (generation !== projectGeneration || requestedProjectId !== projectId.value) return
     metricDialogVisible.value = false
     await refreshConfiguration()
-    ElMessage.success(t('analysisConfig.messages.metricSaved'))
+    toast.success(t('analysisConfig.messages.metricSaved'))
   } catch (error) {
     if (generation !== projectGeneration || requestedProjectId !== projectId.value) return
-    ElMessage.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.metricSaveFailed')))
+    toast.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.metricSaveFailed')))
   } finally {
     if (generation === projectGeneration) saving.value = false
   }
@@ -458,7 +484,7 @@ const applyPack = async () => {
   if (packForm.zhName.trim()) displayName['zh-CN'] = packForm.zhName.trim()
   if (packForm.enName.trim()) displayName.en = packForm.enName.trim()
   if (!packKey || Object.keys(displayName).length === 0) {
-    ElMessage.warning(t('analysisConfig.messages.packIdentityRequired'))
+    toast.warning(t('analysisConfig.messages.packIdentityRequired'))
     return
   }
   let manifest: Record<string, unknown>
@@ -467,7 +493,7 @@ const applyPack = async () => {
     if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('invalid')
     manifest = parsed
   } catch {
-    ElMessage.warning(t('analysisConfig.messages.invalidJson'))
+    toast.warning(t('analysisConfig.messages.invalidJson'))
     return
   }
   const requestedProjectId = projectId.value
@@ -496,7 +522,7 @@ const applyPack = async () => {
       }>(error)
       const removedProperties = details?.removedPropertyKeys?.join(', ') || t('analysisConfig.pack.none')
       const removedMetrics = details?.removedMetricKeys?.join(', ') || t('analysisConfig.pack.none')
-      await ElMessageBox.confirm(
+      await confirmAction(
         t('analysisConfig.pack.deactivationConfirm', {
           properties: removedProperties,
           metrics: removedMetrics,
@@ -505,7 +531,7 @@ const applyPack = async () => {
             : t('analysisConfig.pack.no'),
         }),
         t('analysisConfig.pack.deactivationConfirmTitle'),
-        { type: 'warning', confirmButtonText: t('analysisConfig.pack.confirmReplace'), cancelButtonText: t('buttons.cancel') },
+        { actionLabel: t('analysisConfig.pack.confirmReplace'), cancelLabel: t('buttons.cancel') },
       )
       response = await submit(true)
     }
@@ -514,10 +540,10 @@ const applyPack = async () => {
     loadedPackKey.value = response.data.data.packKey
     packForm.packVersion = response.data.data.packVersion + 1
     await refreshConfiguration()
-    ElMessage.success(t('analysisConfig.messages.packApplied'))
+    toast.success(t('analysisConfig.messages.packApplied'))
   } catch (error) {
     if (generation !== projectGeneration || requestedProjectId !== projectId.value) return
-    ElMessage.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.packFailed')))
+    toast.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.packFailed')))
   } finally {
     if (generation === projectGeneration) saving.value = false
   }
@@ -540,7 +566,7 @@ const inspectMetric = async (item: AnalyticsMetricDefinition) => {
     metricResultVisible.value = true
   } catch (error) {
     if (generation !== projectGeneration || requestedProjectId !== projectId.value) return
-    ElMessage.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.metricFailed')))
+    toast.error(getAnalysisErrorMessage(error, t('analysisConfig.messages.metricFailed')))
   } finally {
     if (generation === projectGeneration) loading.value = false
   }
@@ -580,99 +606,100 @@ watch(projectId, () => {
 
 <template>
   <div class="admin-container">
-    <PageHeader :title="t('analysisConfig.title')" :subtitle="t('analysisConfig.subtitle')">
+    <PageHeader :title="t('analysisConfig.title')">
       <template #actions>
-        <el-button :loading="loading" @click="refreshConfiguration">{{ t('buttons.refresh') }}</el-button>
+        <Button @click="refreshConfiguration" :aria-busy="loading" :disabled="Boolean(loading)" type="button" variant="outline" size="default">{{ t('buttons.refresh') }}</Button>
       </template>
     </PageHeader>
 
-    <el-alert type="info" :closable="false" show-icon class="boundary-alert">
-      <template #title>{{ t('analysisConfig.boundary.title') }}</template>
-      {{ t('analysisConfig.boundary.description') }}
-    </el-alert>
-    <el-alert
-      v-if="!loading && properties.length === 0"
-      type="warning"
-      :closable="false"
-      show-icon
-      class="boundary-alert"
-      :title="t('analysisConfig.legacyMode.title')"
-      :description="t('analysisConfig.legacyMode.description')"
-    />
+    <Alert v-if="!loading && properties.length === 0" class="boundary-alert"><AlertTitle>{{ t('analysisConfig.legacyMode.title') }}</AlertTitle><AlertDescription>{{ t('analysisConfig.legacyMode.description') }}</AlertDescription></Alert>
 
-    <div class="content-card">
-      <el-tabs v-model="activeTab">
-        <el-tab-pane :label="t('analysisConfig.tabs.properties')" name="properties">
+    <div class="min-w-0 rounded-xl border bg-card p-4 sm:p-6">
+      <Tabs v-model="activeTab" class="min-w-0 gap-5">
+        <TabsList class="h-auto max-w-full flex-wrap justify-start">
+          <TabsTrigger value="properties">{{ t('analysisConfig.tabs.properties') }}</TabsTrigger>
+          <TabsTrigger value="metrics">{{ t('analysisConfig.tabs.metrics') }}</TabsTrigger>
+          <TabsTrigger value="quality">{{ t('analysisConfig.tabs.quality') }}</TabsTrigger>
+          <TabsTrigger value="pack">{{ t('analysisConfig.tabs.pack') }}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="properties" class="min-w-0">
           <div class="section-actions">
-            <div><h2>{{ t('analysisConfig.properties.title') }}</h2><p>{{ t('analysisConfig.properties.help') }}</p></div>
-            <el-button type="primary" @click="openPropertyDialog">{{ t('analysisConfig.properties.add') }}</el-button>
+            <h2>{{ t('analysisConfig.properties.title') }}</h2>
+            <Button @click="openPropertyDialog" type="button" variant="default" size="default">{{ t('analysisConfig.properties.add') }}</Button>
           </div>
-          <el-table :data="properties" v-loading="loading">
-            <el-table-column :label="t('analysisConfig.fields.name')" min-width="180">
-              <template #default="{ row }">{{ localizedName(row.displayName) }}</template>
-            </el-table-column>
-            <el-table-column prop="propertyKey" :label="t('analysisConfig.fields.propertyKey')" min-width="220">
-              <template #default="{ row }"><code>{{ row.propertyKey }}</code></template>
-            </el-table-column>
-            <el-table-column prop="dataType" :label="t('analysisConfig.fields.dataType')" width="110" />
-            <el-table-column :label="t('analysisConfig.fields.capabilities')" min-width="230">
-              <template #default="{ row }">
-                <el-tag v-for="label in capabilityLabels(row)" :key="label" size="small" effect="plain">{{ label }}</el-tag>
-                <el-tag v-if="row.sensitive" size="small" type="danger" effect="plain">{{ t('analysisConfig.capabilities.sensitive') }}</el-tag>
-                <span v-if="!capabilityLabels(row).length && !row.sensitive">—</span>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('tables.status')" width="100">
-              <template #default="{ row }"><el-tag :type="row.active ? 'success' : 'info'">{{ row.active ? t('status.active') : t('status.inactive') }}</el-tag></template>
-            </el-table-column>
-            <el-table-column :label="t('buttons.actions')" width="100">
-              <template #default="{ row }"><el-button link type="primary" @click="editProperty(row)">{{ t('buttons.edit') }}</el-button></template>
-            </el-table-column>
-          </el-table>
-        </el-tab-pane>
+          <DataTable :rows="properties" :column-count="6" :busy="loading" :max-height="640">
+            <template #header>
+              <TableHead style="min-width: 180px">{{ t('analysisConfig.fields.name') }}</TableHead>
+              <TableHead style="min-width: 220px">{{ t('analysisConfig.fields.propertyKey') }}</TableHead>
+              <TableHead style="min-width: 110px">{{ t('analysisConfig.fields.dataType') }}</TableHead>
+              <TableHead style="min-width: 230px">{{ t('analysisConfig.fields.capabilities') }}</TableHead>
+              <TableHead style="min-width: 100px">{{ t('tables.status') }}</TableHead>
+              <TableHead style="min-width: 100px">{{ t('buttons.actions') }}</TableHead>
+            </template>
+            <template #row="{ row }">
+              <TableCell>{{ localizedName(row.displayName) }}</TableCell>
+              <TableCell><code>{{ row.propertyKey }}</code></TableCell>
+              <TableCell>{{ row.dataType }}</TableCell>
+              <TableCell><Badge v-for="label in capabilityLabels(row)" :key="label" variant="outline">{{ label }}</Badge>
+                <Badge v-if="row.sensitive" variant="destructive">{{ t('analysisConfig.capabilities.sensitive') }}</Badge>
+                <span v-if="!capabilityLabels(row).length && !row.sensitive">—</span></TableCell>
+              <TableCell><Badge :variant="row.active ? 'secondary' : 'outline'">{{ row.active ? t('status.active') : t('status.inactive') }}</Badge></TableCell>
+              <TableCell><Button @click="editProperty(row)" type="button" variant="ghost" size="default">{{ t('buttons.edit') }}</Button></TableCell>
+            </template>
+          </DataTable>
+        </TabsContent>
 
-        <el-tab-pane :label="t('analysisConfig.tabs.metrics')" name="metrics">
-          <div class="section-actions"><div><h2>{{ t('analysisConfig.metrics.title') }}</h2><p>{{ t('analysisConfig.metrics.help') }}</p></div><el-button type="primary" @click="openMetricDialog">{{ t('analysisConfig.metrics.add') }}</el-button></div>
-          <el-table :data="metrics" v-loading="loading">
-            <el-table-column :label="t('analysisConfig.fields.name')" min-width="180"><template #default="{ row }">{{ localizedName(row.displayName) }}</template></el-table-column>
-            <el-table-column prop="metricKey" :label="t('analysisConfig.fields.metricKey')" min-width="220"><template #default="{ row }"><code>{{ row.metricKey }}</code></template></el-table-column>
-            <el-table-column :label="t('analysisConfig.fields.metricType')" min-width="160"><template #default="{ row }">{{ metricTypeLabel(row.metricType) }}</template></el-table-column>
-            <el-table-column :label="t('analysisConfig.fields.definition')" min-width="340">
-              <template #default="{ row }">
-                <div class="metric-definition">
+        <TabsContent value="metrics" class="min-w-0">
+          <div class="section-actions"><h2>{{ t('analysisConfig.metrics.title') }}</h2><Button @click="openMetricDialog" type="button" variant="default" size="default">{{ t('analysisConfig.metrics.add') }}</Button></div>
+          <DataTable :rows="metrics" :column-count="5" :busy="loading" :max-height="640">
+            <template #header>
+              <TableHead style="min-width: 180px">{{ t('analysisConfig.fields.name') }}</TableHead>
+              <TableHead style="min-width: 220px">{{ t('analysisConfig.fields.metricKey') }}</TableHead>
+              <TableHead style="min-width: 160px">{{ t('analysisConfig.fields.metricType') }}</TableHead>
+              <TableHead style="min-width: 340px">{{ t('analysisConfig.fields.definition') }}</TableHead>
+              <TableHead style="min-width: 180px">{{ t('buttons.actions') }}</TableHead>
+            </template>
+            <template #row="{ row }">
+              <TableCell>{{ localizedName(row.displayName) }}</TableCell>
+              <TableCell><code>{{ row.metricKey }}</code></TableCell>
+              <TableCell>{{ metricTypeLabel(row.metricType) }}</TableCell>
+              <TableCell><div class="metric-definition">
                   <span>{{ row.description || metricDefinitionSummary(row) }}</span>
-                  <el-tag v-if="row.definition.schemaScope === 'CROSS_VERSION_VERIFIED'" type="warning" size="small" effect="plain">
+                  <Badge v-if="row.definition.schemaScope === 'CROSS_VERSION_VERIFIED'" variant="outline">
                     {{ t('analysisConfig.metrics.crossVersionDiagnostic') }}
-                  </el-tag>
-                  <el-popover placement="bottom" :width="460" trigger="click">
-                    <template #reference><el-button link type="primary">{{ t('analysisConfig.metrics.technicalDetails') }}</el-button></template>
-                    <pre class="metric-result">{{ JSON.stringify(row.definition, null, 2) }}</pre>
-                  </el-popover>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('buttons.actions')" width="180"><template #default="{ row }"><el-button link type="primary" @click="editMetric(row)">{{ t('buttons.edit') }}</el-button><el-button link type="primary" @click="inspectMetric(row)">{{ t('analysisConfig.metrics.inspect') }}</el-button></template></el-table-column>
-          </el-table>
-        </el-tab-pane>
+                  </Badge>
+                  <Popover><PopoverTrigger as-child><Button type="button" variant="ghost" size="default">{{ t('analysisConfig.metrics.technicalDetails') }}</Button></PopoverTrigger><PopoverContent side="bottom" align="center" :style="{ width: 'min(460px, calc(100vw - 2rem))' }"><pre class="metric-result">{{ JSON.stringify(row.definition, null, 2) }}</pre></PopoverContent></Popover>
+                </div></TableCell>
+              <TableCell><Button @click="editMetric(row)" type="button" variant="ghost" size="default">{{ t('buttons.edit') }}</Button><Button @click="inspectMetric(row)" type="button" variant="ghost" size="default">{{ t('analysisConfig.metrics.inspect') }}</Button></TableCell>
+            </template>
+          </DataTable>
+        </TabsContent>
 
-        <el-tab-pane :label="t('analysisConfig.tabs.quality')" name="quality">
+        <TabsContent value="quality" class="min-w-0">
           <div class="section-actions">
-            <div><h2>{{ t('analysisConfig.quality.title') }}</h2><p>{{ t('analysisConfig.quality.help') }}</p></div>
-            <div class="quality-actions"><el-date-picker v-model="qualityRange" type="datetimerange" /><el-button type="primary" :loading="loading" :disabled="!qualityRange" @click="loadQuality">{{ t('analysisConfig.quality.inspect') }}</el-button></div>
+            <h2>{{ t('analysisConfig.quality.title') }}</h2>
+            <div class="quality-actions"><DateRangeField v-model="qualityInputRange" @validity-change="qualityRangeValid = $event" include-time /><Button @click="loadQuality" :aria-busy="loading" :disabled="Boolean(!qualityRange || !qualityRangeValid || loading)" type="button" variant="default" size="default">{{ t('analysisConfig.quality.inspect') }}</Button></div>
           </div>
-          <el-empty v-if="!quality" :description="t('analysisConfig.quality.empty')" />
+          <Empty v-if="!quality"><EmptyDescription>{{ t('analysisConfig.quality.empty') }}</EmptyDescription></Empty>
           <template v-else>
             <div class="quality-summary"><strong>{{ quality.totalEvents.toLocaleString() }}</strong><span>{{ t('analysisConfig.quality.eventsInspected') }}</span></div>
-            <el-alert v-if="!quality.trustedSchemaPolicyConfigured" type="warning" :closable="false" :title="t('analysisConfig.quality.unverifiedSchema')" />
+            <Alert v-if="!quality.trustedSchemaPolicyConfigured"><AlertTitle>{{ t('analysisConfig.quality.unverifiedSchema') }}</AlertTitle></Alert>
             <div v-else class="quality-distributions">
-              <div v-if="quality.schemaVersionPropertyKey"><h3>{{ t('analysisConfig.quality.schemaVersions', { key: quality.schemaVersionPropertyKey }) }}</h3><el-tag v-for="(count, value) in quality.schemaVersions" :key="value" effect="plain"><code>{{ value }}</code> · {{ count }}</el-tag></div>
+              <div v-if="quality.schemaVersionPropertyKey"><h3>{{ t('analysisConfig.quality.schemaVersions', { key: quality.schemaVersionPropertyKey }) }}</h3><Badge v-for="(count, value) in quality.schemaVersions" :key="value" variant="outline"><code>{{ value }}</code> · {{ count }}</Badge></div>
             </div>
-            <el-alert v-if="quality.trustedSchemaPolicyConfigured && !quality.issues.length" type="success" :closable="false" :title="t('analysisConfig.quality.clean')" />
-            <el-table v-else :data="quality.issues">
-              <el-table-column :label="t('analysisConfig.quality.issue')" min-width="300"><template #default="{ row }">{{ qualityIssueDescription(row) }}</template></el-table-column>
-              <el-table-column prop="count" :label="t('tables.count')" width="120" />
-              <el-table-column :label="t('analysisConfig.quality.severity')" width="120"><template #default="{ row }"><el-tag :type="row.severity === 'error' ? 'danger' : 'warning'">{{ t(`analysisConfig.quality.severityLabels.${row.severity}`) }}</el-tag></template></el-table-column>
-            </el-table>
+            <Alert v-if="quality.trustedSchemaPolicyConfigured && !quality.issues.length"><AlertTitle>{{ t('analysisConfig.quality.clean') }}</AlertTitle></Alert>
+            <DataTable v-else :rows="quality.issues" :column-count="3">
+              <template #header>
+                <TableHead style="min-width: 300px">{{ t('analysisConfig.quality.issue') }}</TableHead>
+                <TableHead style="min-width: 120px">{{ t('tables.count') }}</TableHead>
+                <TableHead style="min-width: 120px">{{ t('analysisConfig.quality.severity') }}</TableHead>
+              </template>
+              <template #row="{ row }">
+                <TableCell>{{ qualityIssueDescription(row) }}</TableCell>
+                <TableCell>{{ row.count }}</TableCell>
+                <TableCell><Badge :variant="(row.severity === 'error' ? 'danger' : 'warning') === 'danger' ? 'destructive' : 'secondary'">{{ t(`analysisConfig.quality.severityLabels.${row.severity}`) }}</Badge></TableCell>
+              </template>
+            </DataTable>
             <h3>{{ t('analysisConfig.quality.coverage') }}</h3>
             <p class="coverage-scope">
               {{ quality.propertyCoverageTruncated
@@ -682,96 +709,75 @@ watch(projectId, () => {
                   })
                 : t('analysisConfig.quality.coverageComplete', { total: quality.propertyCoverageTotal }) }}
             </p>
-            <el-table :data="quality.propertyCoverage">
-              <el-table-column prop="propertyKey" :label="t('analysisConfig.fields.propertyKey')" min-width="220"><template #default="{ row }"><code>{{ row.propertyKey }}</code></template></el-table-column>
-              <el-table-column prop="presentEvents" :label="t('analysisConfig.quality.present')" />
-              <el-table-column prop="typeMismatchEvents" :label="t('analysisConfig.quality.mismatch')" />
-              <el-table-column prop="disallowedValueEvents" :label="t('analysisConfig.quality.disallowed')" />
-            </el-table>
+            <DataTable :rows="quality.propertyCoverage" :column-count="4">
+              <template #header>
+                <TableHead style="min-width: 220px">{{ t('analysisConfig.fields.propertyKey') }}</TableHead>
+                <TableHead>{{ t('analysisConfig.quality.present') }}</TableHead>
+                <TableHead>{{ t('analysisConfig.quality.mismatch') }}</TableHead>
+                <TableHead>{{ t('analysisConfig.quality.disallowed') }}</TableHead>
+              </template>
+              <template #row="{ row }">
+                <TableCell><code>{{ row.propertyKey }}</code></TableCell>
+                <TableCell>{{ row.presentEvents }}</TableCell>
+                <TableCell>{{ row.typeMismatchEvents }}</TableCell>
+                <TableCell>{{ row.disallowedValueEvents }}</TableCell>
+              </template>
+            </DataTable>
           </template>
-        </el-tab-pane>
+        </TabsContent>
 
-        <el-tab-pane :label="t('analysisConfig.tabs.pack')" name="pack">
-          <div class="section-actions"><div><h2>{{ t('analysisConfig.pack.title') }}</h2><p>{{ t('analysisConfig.pack.help') }}</p></div></div>
-          <el-form label-position="top" class="pack-form">
-            <el-form-item v-if="analysisPacks.length" :label="t('analysisConfig.pack.existing')">
-              <el-select :model-value="loadedPackKey" style="width: 100%" @update:model-value="loadPackForNextVersion">
-                <el-option v-for="option in packVersionOptions" :key="option.value" :value="option.value" :label="option.label" />
-              </el-select>
-              <div class="field-help">{{ t('analysisConfig.pack.existingHelp') }}</div>
-            </el-form-item>
-            <el-row :gutter="16"><el-col :span="12"><el-form-item label="Pack Key"><el-input v-model="packForm.packKey" /></el-form-item></el-col><el-col :span="12"><el-form-item :label="t('analysisConfig.pack.version')"><el-input-number v-model="packForm.packVersion" :min="1" /></el-form-item></el-col></el-row>
-            <el-row :gutter="16"><el-col :span="12"><el-form-item :label="t('analysisConfig.fields.zhName')"><el-input v-model="packForm.zhName" /></el-form-item></el-col><el-col :span="12"><el-form-item :label="t('analysisConfig.fields.enName')"><el-input v-model="packForm.enName" /></el-form-item></el-col></el-row>
-            <el-form-item :label="t('analysisConfig.pack.manifest')"><el-input v-model="packForm.manifest" type="textarea" :rows="18" class="json-editor" /></el-form-item>
-            <el-alert v-if="lastPackChecksum" type="success" :closable="false" :title="`SHA-256: ${lastPackChecksum}`" />
-            <el-button type="primary" :loading="saving" @click="applyPack">{{ t('analysisConfig.pack.apply') }}</el-button>
-          </el-form>
-        </el-tab-pane>
-      </el-tabs>
+        <TabsContent value="pack" class="min-w-0">
+          <div class="section-actions"><h2>{{ t('analysisConfig.pack.title') }}</h2></div>
+          <form class="pack-form" data-layout="stack" @submit.prevent>
+            <div v-if="analysisPacks.length" data-slot="field">
+              <div class="field-label inline-flex items-center gap-2">{{ t('analysisConfig.pack.existing') }}<MetricHelpIcon :content="t('analysisConfig.pack.existingHelp')" /></div>
+              <ChoicePicker :label="t('analysisConfig.pack.existing')" :model-value="loadedPackKey" style="width: 100%" @update:model-value="loadPackForNextVersion" :options="[...(packVersionOptions).map(option => ({ value: option.value, label: option.label }))]" />
+            </div>
+            <div data-slot="field-grid"><div data-slot="field-column" style="--field-span:12"><div data-slot="field"><div class="field-label">{{ "Pack Key" }}</div><Input aria-label="Pack Key" v-model="packForm.packKey" /></div></div><div data-slot="field-column" style="--field-span:12"><div data-slot="field"><div class="field-label">{{ t('analysisConfig.pack.version') }}</div><NumberField v-model="packForm.packVersion" :min="1"><NumberFieldContent><NumberFieldInput :aria-label="t('analysisConfig.pack.version')" /></NumberFieldContent></NumberField></div></div></div>
+            <div data-slot="field-grid"><div data-slot="field-column" style="--field-span:12"><div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.zhName') }}</div><Input :aria-label="t('analysisConfig.fields.zhName')" v-model="packForm.zhName" /></div></div><div data-slot="field-column" style="--field-span:12"><div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.enName') }}</div><Input :aria-label="t('analysisConfig.fields.enName')" v-model="packForm.enName" /></div></div></div>
+            <div data-slot="field"><div class="field-label">{{ t('analysisConfig.pack.manifest') }}</div><Textarea :aria-label="t('analysisConfig.pack.manifest')" v-model="packForm.manifest" :rows="18" class="json-editor" /></div>
+            <Alert v-if="lastPackChecksum"><AlertTitle>{{ `SHA-256: ${lastPackChecksum}` }}</AlertTitle></Alert>
+            <Button @click="applyPack" :aria-busy="saving" :disabled="Boolean(saving)" type="button" variant="default" size="default">{{ t('analysisConfig.pack.apply') }}</Button>
+          </form>
+        </TabsContent>
+      </Tabs>
     </div>
 
-    <el-dialog v-model="propertyDialogVisible" :title="t('analysisConfig.properties.dialogTitle')" width="640px">
-      <el-form label-position="top">
-        <el-form-item :label="t('analysisConfig.fields.propertyKey')" required><el-input v-model="propertyForm.propertyKey" :disabled="Boolean(editingPropertyKey)" /></el-form-item>
-        <el-row :gutter="16"><el-col :span="12"><el-form-item :label="t('analysisConfig.fields.zhName')"><el-input v-model="propertyForm.zhName" /></el-form-item></el-col><el-col :span="12"><el-form-item :label="t('analysisConfig.fields.enName')"><el-input v-model="propertyForm.enName" /></el-form-item></el-col></el-row>
-        <el-form-item :label="t('analysisConfig.fields.dataType')"><el-select v-model="propertyForm.dataType" style="width: 100%"><el-option v-for="type in ['STRING','BOOLEAN','INTEGER','NUMBER']" :key="type" :value="type" :label="type" /></el-select></el-form-item>
-        <el-form-item :label="t('analysisConfig.properties.allowedValues')"><el-input v-model="propertyForm.allowedValues" type="textarea" :rows="4" :placeholder="t('analysisConfig.properties.allowedValuesHelp')" /></el-form-item>
-        <el-form-item :label="t('analysisConfig.fields.description')"><el-input v-model="propertyForm.description" type="textarea" /></el-form-item>
-        <div class="capability-switches"><el-checkbox v-model="propertyForm.filterable" :disabled="propertyForm.sensitive">{{ t('analysisConfig.capabilities.filter') }}</el-checkbox><el-checkbox v-model="propertyForm.groupable" :disabled="propertyForm.sensitive">{{ t('analysisConfig.capabilities.group') }}</el-checkbox><el-checkbox v-model="propertyForm.journeyKey" :disabled="propertyForm.sensitive || propertyForm.dataType !== 'STRING'">{{ t('analysisConfig.capabilities.journey') }}</el-checkbox><el-checkbox v-model="propertyForm.sensitive">{{ t('analysisConfig.capabilities.sensitive') }}</el-checkbox><el-checkbox v-model="propertyForm.active">{{ t('status.active') }}</el-checkbox></div>
-      </el-form>
-      <template #footer><el-button @click="propertyDialogVisible = false">{{ t('buttons.cancel') }}</el-button><el-button type="primary" :loading="saving" @click="saveProperty">{{ t('buttons.save') }}</el-button></template>
-    </el-dialog>
-    <el-dialog v-model="metricDialogVisible" :title="t('analysisConfig.metrics.dialogTitle')" width="720px">
-      <el-form label-position="top">
-        <el-alert
-          v-if="!activeSemanticKeys.length"
-          type="warning"
-          :closable="false"
-          :title="t('analysisConfig.metrics.semanticRequired')"
-          :description="t('analysisConfig.metrics.semanticRequiredHelp')"
-          class="boundary-alert"
-        />
-        <el-form-item :label="t('analysisConfig.fields.metricKey')" required><el-input v-model="metricForm.metricKey" :disabled="Boolean(editingMetricKey)" /></el-form-item>
-        <el-row :gutter="16"><el-col :span="12"><el-form-item :label="t('analysisConfig.fields.zhName')"><el-input v-model="metricForm.zhName" /></el-form-item></el-col><el-col :span="12"><el-form-item :label="t('analysisConfig.fields.enName')"><el-input v-model="metricForm.enName" /></el-form-item></el-col></el-row>
-        <el-form-item :label="t('analysisConfig.fields.metricType')"><el-select v-model="metricForm.metricType" :disabled="Boolean(editingMetricKey)" style="width: 100%"><el-option v-for="type in metricTypeOptions" :key="type" :value="type" :label="metricTypeLabel(type)" /></el-select></el-form-item>
-        <el-form-item :label="t('analysisConfig.fields.definition')" required><el-input v-model="metricForm.definitionJson" type="textarea" :rows="10" class="json-editor" /><div class="field-help">{{ t(`analysisConfig.metrics.definitionHelp.${metricForm.metricType}`) }}</div></el-form-item>
-        <el-alert
-          v-if="trustedSchemaPolicy"
-          type="info"
-          :closable="false"
-          :title="t('analysisConfig.metrics.trustedPolicyTitle')"
-          :description="t('analysisConfig.metrics.trustedPolicyHelp', { key: trustedSchemaPolicy.propertyKey, values: trustedSchemaPolicy.trustedValues.join(', ') })"
-          class="boundary-alert"
-        />
-        <el-form-item :label="t('analysisConfig.fields.description')"><el-input v-model="metricForm.description" type="textarea" /></el-form-item>
-        <el-checkbox v-model="metricForm.active">{{ t('status.active') }}</el-checkbox>
-      </el-form>
-      <template #footer><el-button v-if="!activeSemanticKeys.length" @click="router.push(projectRoute(projectId, 'semantics'))">{{ t('analysisConfig.metrics.openSemantics') }}</el-button><el-button @click="metricDialogVisible = false">{{ t('buttons.cancel') }}</el-button><el-button type="primary" :loading="saving" :disabled="!activeSemanticKeys.length" @click="saveMetric">{{ t('buttons.save') }}</el-button></template>
-    </el-dialog>
-    <el-dialog v-model="metricResultVisible" :title="t('analysisConfig.metrics.resultTitle')" width="720px">
+    <ModalPanel v-model:open="propertyDialogVisible" :title="t('analysisConfig.properties.dialogTitle')" max-width="640px">
+      <form data-layout="stack" @submit.prevent>
+        <div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.propertyKey') }}</div><Input :aria-label="t('analysisConfig.fields.propertyKey')" v-model="propertyForm.propertyKey" :disabled="Boolean(editingPropertyKey)" /></div>
+        <div data-slot="field-grid"><div data-slot="field-column" style="--field-span:12"><div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.zhName') }}</div><Input :aria-label="t('analysisConfig.fields.zhName')" v-model="propertyForm.zhName" /></div></div><div data-slot="field-column" style="--field-span:12"><div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.enName') }}</div><Input :aria-label="t('analysisConfig.fields.enName')" v-model="propertyForm.enName" /></div></div></div>
+        <div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.dataType') }}</div><ChoicePicker :label="t('analysisConfig.fields.dataType')" v-model="propertyForm.dataType" style="width: 100%" :options="[...(['STRING','BOOLEAN','INTEGER','NUMBER']).map(type => ({ value: type, label: type }))]" /></div>
+        <div data-slot="field"><div class="field-label">{{ t('analysisConfig.properties.allowedValues') }}</div><Textarea :aria-label="t('analysisConfig.properties.allowedValues')" v-model="propertyForm.allowedValues" :rows="4" :placeholder="t('analysisConfig.properties.allowedValuesHelp')" /></div>
+        <div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.description') }}</div><Textarea :aria-label="t('analysisConfig.fields.description')" v-model="propertyForm.description" /></div>
+        <div class="capability-switches"><label class="inline-flex items-center gap-2 text-sm"><Checkbox v-model="propertyForm.filterable" :disabled="propertyForm.sensitive" /><span>{{ t('analysisConfig.capabilities.filter') }}</span></label><label class="inline-flex items-center gap-2 text-sm"><Checkbox v-model="propertyForm.groupable" :disabled="propertyForm.sensitive" /><span>{{ t('analysisConfig.capabilities.group') }}</span></label><label class="inline-flex items-center gap-2 text-sm"><Checkbox v-model="propertyForm.journeyKey" :disabled="propertyForm.sensitive || propertyForm.dataType !== 'STRING'" /><span>{{ t('analysisConfig.capabilities.journey') }}</span></label><label class="inline-flex items-center gap-2 text-sm"><Checkbox v-model="propertyForm.sensitive" /><span>{{ t('analysisConfig.capabilities.sensitive') }}</span></label><label class="inline-flex items-center gap-2 text-sm"><Checkbox v-model="propertyForm.active" /><span>{{ t('status.active') }}</span></label></div>
+      </form>
+      <template #footer><Button @click="propertyDialogVisible = false" type="button" variant="outline" size="default">{{ t('buttons.cancel') }}</Button><Button @click="saveProperty" :aria-busy="saving" :disabled="Boolean(saving)" type="button" variant="default" size="default">{{ t('buttons.save') }}</Button></template>
+    </ModalPanel>
+    <ModalPanel v-model:open="metricDialogVisible" :title="t('analysisConfig.metrics.dialogTitle')" max-width="720px">
+      <form data-layout="stack" @submit.prevent>
+        <Alert v-if="!activeSemanticKeys.length" class="boundary-alert"><AlertTitle>{{ t('analysisConfig.metrics.semanticRequired') }}</AlertTitle><AlertDescription>{{ t('analysisConfig.metrics.semanticRequiredHelp') }}</AlertDescription></Alert>
+        <div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.metricKey') }}</div><Input :aria-label="t('analysisConfig.fields.metricKey')" v-model="metricForm.metricKey" :disabled="Boolean(editingMetricKey)" /></div>
+        <div data-slot="field-grid"><div data-slot="field-column" style="--field-span:12"><div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.zhName') }}</div><Input :aria-label="t('analysisConfig.fields.zhName')" v-model="metricForm.zhName" /></div></div><div data-slot="field-column" style="--field-span:12"><div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.enName') }}</div><Input :aria-label="t('analysisConfig.fields.enName')" v-model="metricForm.enName" /></div></div></div>
+        <div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.metricType') }}</div><ChoicePicker :label="t('analysisConfig.fields.metricType')" v-model="metricForm.metricType" :disabled="Boolean(editingMetricKey)" style="width: 100%" :options="[...(metricTypeOptions).map(type => ({ value: type, label: metricTypeLabel(type) }))]" /></div>
+        <div data-slot="field">
+          <div class="field-label inline-flex items-center gap-2">{{ t('analysisConfig.fields.definition') }}<MetricHelpIcon :content="t(`analysisConfig.metrics.definitionHelp.${metricForm.metricType}`)" /></div>
+          <Textarea :aria-label="t('analysisConfig.fields.definition')" v-model="metricForm.definitionJson" :rows="10" class="json-editor" />
+        </div>
+        <Alert v-if="trustedSchemaPolicy" class="boundary-alert"><AlertTitle>{{ t('analysisConfig.metrics.trustedPolicyTitle') }}</AlertTitle><AlertDescription>{{ t('analysisConfig.metrics.trustedPolicyHelp', { key: trustedSchemaPolicy.propertyKey, values: trustedSchemaPolicy.trustedValues.join(', ') }) }}</AlertDescription></Alert>
+        <div data-slot="field"><div class="field-label">{{ t('analysisConfig.fields.description') }}</div><Textarea :aria-label="t('analysisConfig.fields.description')" v-model="metricForm.description" /></div>
+        <label class="inline-flex items-center gap-2 text-sm"><Checkbox v-model="metricForm.active" /><span>{{ t('status.active') }}</span></label>
+      </form>
+      <template #footer><Button v-if="!activeSemanticKeys.length" @click="router.push(projectRoute(projectId, 'semantics'))" type="button" variant="outline" size="default">{{ t('analysisConfig.metrics.openSemantics') }}</Button><Button @click="metricDialogVisible = false" type="button" variant="outline" size="default">{{ t('buttons.cancel') }}</Button><Button @click="saveMetric" :aria-busy="saving" :disabled="Boolean(!activeSemanticKeys.length || saving)" type="button" variant="default" size="default">{{ t('buttons.save') }}</Button></template>
+    </ModalPanel>
+    <ModalPanel v-model:open="metricResultVisible" :title="t('analysisConfig.metrics.resultTitle')" max-width="720px">
       <template v-if="metricResult">
         <p><code>{{ metricResult.metricKey }}</code> · {{ metricResult.from }} — {{ metricResult.to }}</p>
-        <el-alert
-          v-if="metricResult.resultClassification === 'CROSS_VERSION_DIAGNOSTIC'"
-          type="warning"
-          :closable="false"
-          show-icon
-          :title="t('analysisConfig.metrics.diagnosticResultTitle')"
-          :description="t('analysisConfig.metrics.diagnosticResultDescription', { reason: metricResult.diagnosticReason || '—' })"
-          class="boundary-alert"
-        />
-        <el-alert
-          v-else-if="metricResult.resultClassification === 'UNGOVERNED_DIAGNOSTIC'"
-          type="warning"
-          :closable="false"
-          show-icon
-          :title="t('analysisConfig.metrics.ungovernedResultTitle')"
-          :description="t('analysisConfig.metrics.ungovernedResultDescription')"
-          class="boundary-alert"
-        />
+        <Alert v-if="metricResult.resultClassification === 'CROSS_VERSION_DIAGNOSTIC'" class="boundary-alert"><AlertTitle>{{ t('analysisConfig.metrics.diagnosticResultTitle') }}</AlertTitle><AlertDescription>{{ t('analysisConfig.metrics.diagnosticResultDescription', { reason: metricResult.diagnosticReason || '—' }) }}</AlertDescription></Alert>
+        <Alert v-else-if="metricResult.resultClassification === 'UNGOVERNED_DIAGNOSTIC'" class="boundary-alert"><AlertTitle>{{ t('analysisConfig.metrics.ungovernedResultTitle') }}</AlertTitle><AlertDescription>{{ t('analysisConfig.metrics.ungovernedResultDescription') }}</AlertDescription></Alert>
         <pre class="metric-result">{{ JSON.stringify(metricResult.result, null, 2) }}</pre>
       </template>
-    </el-dialog>
+    </ModalPanel>
   </div>
 </template>
 
@@ -779,22 +785,21 @@ watch(projectId, () => {
 .boundary-alert { margin-bottom: 18px; }
 .section-actions { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
 .section-actions h2 { margin: 0 0 6px; font-size: 18px; }
-.section-actions p { margin: 0; color: #6e6e73; }
+.section-actions p { margin: 0; color: var(--muted-foreground); }
 .quality-actions { display: flex; gap: 10px; }
 .quality-summary { display: flex; align-items: baseline; gap: 8px; margin-bottom: 16px; }
 .quality-summary strong { font-size: 28px; }
 .quality-distributions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
 .quality-distributions h3 { margin: 0 0 8px; font-size: 14px; }
-.quality-distributions :deep(.el-tag) { margin: 0 6px 6px 0; }
-.coverage-scope { color: var(--el-text-color-secondary); font-size: 13px; }
-.quality-summary span { color: #6e6e73; }
-.pack-form { max-width: 900px; }
+.quality-distributions :deep([data-slot=badge]) { margin: 0 6px 6px 0; }
+.coverage-scope { color: var(--muted-foreground); font-size: 13px; }
+.quality-summary span { color: var(--muted-foreground); }
+.pack-form { width: 100%; min-width: 0; max-width: 900px; overflow-wrap: anywhere; }
 .json-editor :deep(textarea) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .capability-switches { display: flex; flex-wrap: wrap; gap: 14px; }
-.metric-result { max-height: 55vh; overflow: auto; padding: 14px; border-radius: 10px; background: #f5f5f7; font-size: 12px; }
+.metric-result { max-height: 55vh; overflow: auto; padding: 14px; border-radius: 10px; background: var(--muted); font-size: 12px; }
 .metric-definition { display: grid; gap: 4px; align-items: start; }
-.metric-definition :deep(.el-button) { justify-self: start; padding: 0; }
-.field-help { margin-top: 6px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
+.metric-definition :deep([data-slot=button]) { justify-self: start; padding: 0; }
 code { color: #4b4b4f; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 @media (max-width: 900px) { .quality-distributions { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .section-actions, .quality-actions { flex-direction: column; } }
