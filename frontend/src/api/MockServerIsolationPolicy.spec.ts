@@ -18,7 +18,11 @@ beforeAll(async () => {
   mockProcess = spawn(process.execPath, [
     path.resolve(process.cwd(), 'scripts/mock-server.mjs'),
   ], {
-    env: { ...process.env, ANALYTICSHUB_MOCK_PORT: String(port) },
+    env: {
+      ...process.env,
+      ANALYTICSHUB_MOCK_PORT: String(port),
+      ANALYTICSHUB_MOCK_NOW: '2026-11-24T12:00:00Z',
+    },
     stdio: 'ignore',
   })
   for (let attempt = 0; attempt < 50; attempt += 1) {
@@ -34,6 +38,29 @@ beforeAll(async () => {
 afterAll(() => mockProcess?.kill())
 
 describe('mock server analytics contracts', () => {
+  it('filters event record versions before pagination', async () => {
+    const older = await request('/admin/events?projectId=demo_product&from=2026-11-14&to=2026-11-14')
+    expect(older.payload.data.items.map((row: { eventId: string }) => row.eventId)).toEqual(['evt-1010'])
+    expect(Date.parse(older.payload.data.rangeEnd)).toBe(Date.UTC(2026, 10, 15))
+    const legacy = await request('/admin/events?projectId=demo_product&eventSchemaVersion=2&pageSize=1')
+    const current = await request('/admin/events?projectId=demo_product&eventSchemaVersion=3&pageSize=1')
+    const all = await request('/admin/events?projectId=demo_product&pageSize=1')
+    expect(legacy.payload.data.total).toBe(1)
+    expect(legacy.payload.data.items[0].properties.event_schema_version).toBe('2')
+    expect(current.payload.data.items[0].properties.event_schema_version).toBe('3')
+    expect(all.payload.data.total).toBe(legacy.payload.data.total + current.payload.data.total)
+    expect(current.payload.data.items).toHaveLength(1)
+  })
+
+  it('returns daily and complete weekly actor buckets rather than a scalar', async () => {
+    const route = '/admin/projects/demo_product/metric-results/engagement.active_actors'
+    const daily = await request(route + '?interval=day&from=2026-11-23&to=2026-11-24')
+    expect(daily.payload.data.result.days).toHaveLength(2)
+    expect(Date.parse(daily.payload.data.result.days[1].dayStart)).toBe(Date.UTC(2026, 10, 24))
+    const weekly = await request(route + '?interval=week&from=2026-11-01&to=2026-11-24')
+    expect(Array.isArray(weekly.payload.data.result.weeks)).toBe(true)
+  })
+
   it('keeps the mock property-filter budget aligned with AnalyticsHub 1.1.2', () => {
     expect(source).toContain('filters.length > 12')
     expect(source).toContain('propertyFilters must contain at most 12 items')

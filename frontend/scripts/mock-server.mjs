@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const host = '127.0.0.1'
 const port = Number(process.env.ANALYTICSHUB_MOCK_PORT || 4173)
 const distRoot = fileURLToPath(new URL('../dist', import.meta.url))
-const now = Date.now()
+const now = process.env.ANALYTICSHUB_MOCK_NOW ? Date.parse(process.env.ANALYTICSHUB_MOCK_NOW) : Date.now()
 const iso = (offsetMs = 0) => new Date(now + offsetMs).toISOString()
 const timestamp = (offsetMs = 0) => now + offsetMs
 const maxEventPropertiesBytes = 32 * 1024
@@ -490,10 +490,33 @@ const propertyMatchesType = (value, dataType) => {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-const metricRange = (url, defaultDays = 7) => ({
-  rangeStart: url.searchParams.get('from') || iso(-defaultDays * 86400000),
-  rangeEnd: url.searchParams.get('to') || iso(),
-})
+const dayMs = 86400000
+const metricRange = (url, defaultDays = 7) => {
+  const to = url.searchParams.get('to') || iso()
+  const end = Date.parse(to) + (/^\d{4}-\d{2}-\d{2}$/.test(to) ? dayMs : 0)
+  return {
+    rangeStart: url.searchParams.get('from') || new Date(end - defaultDays * dayMs).toISOString(),
+    rangeEnd: new Date(end).toISOString(),
+  }
+}
+
+const actorTrend = (matching, range, interval, firstObserved) => {
+  const weekly = interval === 'week'
+  const utcDay = ms => Math.floor(ms / dayMs) * dayMs
+  const bucket = ms => utcDay(ms) - (weekly ? (new Date(ms).getUTCDay() + 6) % 7 * dayMs : 0)
+  const from = Date.parse(range.rangeStart)
+  const to = Date.parse(range.rangeEnd)
+  const step = (weekly ? 7 : 1) * dayMs
+  const first = weekly ? Math.max(bucket(from) + (bucket(from) < from ? step : 0),
+    firstObserved === undefined ? Infinity : bucket(firstObserved) + step) : bucket(from)
+  const end = weekly ? bucket(Math.min(now, to)) : to
+  const points = []
+  for (let start = first; start < end; start += step) {
+    const actors = new Set(matching.filter(row => bucket(row.eventTimestamp) === start).map(canonicalActorFor).filter(Boolean))
+    points.push({ [weekly ? 'weekStart' : 'dayStart']: new Date(start).toISOString(), actors: actors.size })
+  }
+  return { [weekly ? 'weeks' : 'days']: points }
+}
 
 const filteredEventRowsFor = (projectId, url, defaultDays = 7) => {
   const range = metricRange(url, defaultDays)
@@ -971,8 +994,9 @@ const validateMockPackManifest = (manifest) => {
 }
 
 const qualityRowsFor = (projectId, url) => {
-  const start = Date.parse(url.searchParams.get('from') || iso(-7 * 86400000))
-  const end = Date.parse(url.searchParams.get('to') || iso())
+  const { rangeStart, rangeEnd } = metricRange(url)
+  const start = Date.parse(rangeStart)
+  const end = Date.parse(rangeEnd)
   return eventRowsFor(projectId).filter(row => row.eventTimestamp >= start && row.eventTimestamp < end)
 }
 
@@ -1213,12 +1237,24 @@ const handleApi = async (request, response, url) => {
     const rows = requireFilteredEventRows(response, projectId, retention?.queryUrl || metricUrl, 7)
     if (!rows) return
     let result
+    const interval = metricUrl.searchParams.get('interval')
+    if (interval !== null && (metric.metricType !== 'UNIQUE_ACTORS' || !['day', 'week'].includes(interval))) {
+      return sendJson(response, { success: false, error: { code: 'INVALID_PARAMETER', message: 'Invalid trend interval' } }, 400)
+    }
     if (metric.metricType === 'EVENT_COUNT' || metric.metricType === 'UNIQUE_ACTORS') {
       const aliases = new Set(aliasesForSemantic(projectId, metric.definition.semanticEvent))
       const matching = rows.filter(row => aliases.has(row.eventType))
       result = metric.metricType === 'EVENT_COUNT'
         ? { occurrences: matching.length }
         : { actors: new Set(matching.map(canonicalActorFor).filter(Boolean)).size }
+      if (interval) {
+        const historyUrl = new URL(metricUrl)
+        historyUrl.searchParams.set('from', '1970-01-01')
+        const history = filteredEventRowsFor(projectId, historyUrl).rows.filter(row => aliases.has(row.eventType))
+        result = aliases.size ? actorTrend(matching, range, interval,
+          history.length ? Math.min(...history.map(row => row.eventTimestamp)) : undefined)
+          : { [interval === 'week' ? 'weeks' : 'days']: [] }
+      }
     } else if (metric.metricType === 'FUNNEL_CONVERSION') {
       const capabilityError = validateMockFunnelCapabilities(
         projectId,
@@ -1568,7 +1604,25 @@ const handleApi = async (request, response, url) => {
       .sort((left, right) => right.count - left.count || left.eventType.localeCompare(right.eventType)).slice(0, limit)
     return sendJson(response, api({ projectId, ...metricRange(url), items }))
   }
-  if (endpoint === '/admin/events') return sendJson(response, api(paged(projectId, eventRowsFor(projectId))))
+  if (endpoint === '/admin/events') {
+    const version = url.searchParams.get('eventSchemaVersion')
+    const eventType = url.searchParams.get('eventType')?.trim()
+    const semanticEvent = url.searchParams.get('semanticEvent')?.trim()
+    const aliases = semanticEvent ? new Set(aliasesForSemantic(projectId, semanticEvent)) : null
+    const rows = qualityRowsFor(projectId, url).filter(row =>
+      (version === null || String(row.properties?.event_schema_version) === version)
+      && (!eventType || row.eventType === eventType)
+      && (!aliases || aliases.has(row.eventType)),
+    ).sort((left, right) => right.eventTimestamp - left.eventTimestamp || right.id - left.id)
+    const page = Math.max(1, Number(url.searchParams.get('page') || 1))
+    const pageSize = Math.max(1, Number(url.searchParams.get('pageSize') || 50))
+    return sendJson(response, api({
+      ...paged(projectId, rows, pageSize),
+      ...metricRange(url),
+      page,
+      items: rows.slice((page - 1) * pageSize, page * pageSize),
+    }))
+  }
   if (endpoint === '/admin/devices') return sendJson(response, api(paged(projectId, devices)))
   if (endpoint === '/admin/sessions') return sendJson(response, api(paged(projectId, sessions)))
 
