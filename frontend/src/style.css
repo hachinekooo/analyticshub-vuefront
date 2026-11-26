@@ -18,8 +18,12 @@ main [data-slot="button"]:focus-visible { outline-offset: 2px; }
 [data-slot="icon"] { display: inline-flex; align-items: center; justify-content: center; }
 [data-slot="icon"] > svg { width: 1em; height: 1em; flex: none; }
 [data-slot="radio-options"] { display: flex; flex-wrap: wrap; gap: .75rem; }
-[data-slot="description-list"] { display: grid; gap: .5rem; }
-[data-slot="description-item"] { display: grid; grid-template-columns: minmax(5rem, 1fr) minmax(0, 2fr); gap: .75rem; }
+[data-slot="description-list"] { display: grid; container-type: inline-size; }
+[data-slot="description-item"] { display: grid; grid-template-columns: minmax(5rem, 9rem) minmax(0, 1fr); gap: .375rem .875rem; padding-block: .5rem; align-items: baseline; }
+[data-slot="description-item"] + [data-slot="description-item"] { border-top: 1px solid var(--border); }
+@container (max-width: 20rem) {
+  [data-slot="description-item"] { grid-template-columns: 1fr; }
+}
 [data-slot="description-item"] dt { color: var(--muted-foreground); }
 [data-slot="description-item"] dd { min-width: 0; overflow-wrap: anywhere; }
 [data-slot="timeline"] { display: grid; gap: 1rem; }

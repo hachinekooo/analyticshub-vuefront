@@ -640,9 +640,9 @@ watch(projectId, () => {
               <TableCell>{{ localizedName(row.displayName) }}</TableCell>
               <TableCell><code>{{ row.propertyKey }}</code></TableCell>
               <TableCell>{{ row.dataType }}</TableCell>
-              <TableCell><Badge v-for="label in capabilityLabels(row)" :key="label" variant="outline">{{ label }}</Badge>
+              <TableCell><div class="flex flex-wrap items-center gap-1.5"><Badge v-for="label in capabilityLabels(row)" :key="label" variant="outline">{{ label }}</Badge>
                 <Badge v-if="row.sensitive" variant="destructive">{{ t('analysisConfig.capabilities.sensitive') }}</Badge>
-                <span v-if="!capabilityLabels(row).length && !row.sensitive">—</span></TableCell>
+                <span v-if="!capabilityLabels(row).length && !row.sensitive">—</span></div></TableCell>
               <TableCell><Badge :variant="row.active ? 'secondary' : 'outline'">{{ row.active ? t('status.active') : t('status.inactive') }}</Badge></TableCell>
               <TableCell><Button @click="editProperty(row)" type="button" variant="ghost" size="default">{{ t('buttons.edit') }}</Button></TableCell>
             </template>
@@ -772,7 +772,11 @@ watch(projectId, () => {
     </ModalPanel>
     <ModalPanel v-model:open="metricResultVisible" :title="t('analysisConfig.metrics.resultTitle')" max-width="720px">
       <template v-if="metricResult">
-        <p><code>{{ metricResult.metricKey }}</code> · {{ metricResult.from }} — {{ metricResult.to }}</p>
+        <dl data-slot="description-list">
+          <div data-slot="description-item"><dt>{{ t('analysisConfig.fields.metricKey') }}</dt><dd><code>{{ metricResult.metricKey }}</code></dd></div>
+          <div data-slot="description-item"><dt>{{ t('filters.startDate') }}</dt><dd>{{ metricResult.from }}</dd></div>
+          <div data-slot="description-item"><dt>{{ t('filters.endDate') }}</dt><dd>{{ metricResult.to }}</dd></div>
+        </dl>
         <Alert v-if="metricResult.resultClassification === 'CROSS_VERSION_DIAGNOSTIC'" class="boundary-alert"><AlertTitle>{{ t('analysisConfig.metrics.diagnosticResultTitle') }}</AlertTitle><AlertDescription>{{ t('analysisConfig.metrics.diagnosticResultDescription', { reason: metricResult.diagnosticReason || '—' }) }}</AlertDescription></Alert>
         <Alert v-else-if="metricResult.resultClassification === 'UNGOVERNED_DIAGNOSTIC'" class="boundary-alert"><AlertTitle>{{ t('analysisConfig.metrics.ungovernedResultTitle') }}</AlertTitle><AlertDescription>{{ t('analysisConfig.metrics.ungovernedResultDescription') }}</AlertDescription></Alert>
         <pre class="metric-result">{{ JSON.stringify(metricResult.result, null, 2) }}</pre>

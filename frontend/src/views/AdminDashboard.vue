@@ -40,11 +40,11 @@
           </div>
           <details class="min-w-0">
             <summary class="cursor-pointer text-sm font-medium text-muted-foreground">{{ t('dashboard.projectSettings') }}</summary>
-            <p class="mt-2 break-all text-xs text-muted-foreground">
-              {{ t('dashboard.labels.db') }}: {{ project.dbName }} ·
-              {{ t('dashboard.labels.schema') }}: {{ project.dbSchema }} ·
-              {{ t('dashboard.labels.prefix') }}: {{ project.tablePrefix }}
-            </p>
+            <dl class="mt-3 text-sm" data-slot="description-list">
+              <div data-slot="description-item"><dt>{{ t('dashboard.labels.db') }}</dt><dd>{{ project.dbName }}</dd></div>
+              <div data-slot="description-item"><dt>{{ t('dashboard.labels.schema') }}</dt><dd>{{ project.dbSchema }}</dd></div>
+              <div data-slot="description-item"><dt>{{ t('dashboard.labels.prefix') }}</dt><dd>{{ project.tablePrefix || '—' }}</dd></div>
+            </dl>
             <div v-if="project.health" class="health-status">
             <span class="health-badge" :class="project.health.connected ? 'success' : 'error'">
               <span v-if="project.health.connected" data-slot="icon"><Check /></span>
